@@ -26,6 +26,7 @@ import num/linalg
 import num/stats
 import num/random
 import num/summary
+import num/npyio
 
 export core, shape, creation, index, slicing, ops, reductions, linalg,
-       stats, random, summary
+       stats, random, summary, npyio

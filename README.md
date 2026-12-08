@@ -1052,6 +1052,34 @@ echo std(n)
 # 0.9880367604988528
 ```
 
+## Saving and loading
+
+`save` and `load` speak numpy's `.npy` format, so an array can go to Python
+and back without passing through CSV. `float`, `int` and `bool` arrays are
+stored as `<f8`, `<i8` and `|b1`; `load` names the element type, like
+`zeros`, and raises if the file holds another one.
+
+```nim
+let a = arange(6).reshape(2, 3).astype(float) / 4.0
+save(a, "a.npy")                    # np.load("a.npy") reads it
+echo load[float]("a.npy")
+# array([[ 0.0, 0.25,  0.5],
+#        [0.75,  1.0, 1.25]])
+```
+
+`savetxt`/`loadtxt` do the same for delimited text, a comma by default.
+Floats are written in their shortest exact form, so the round trip loses
+nothing; `loadtxt` skips `#` comments and blank lines, takes `skipRows` for a
+header, and, as numpy's does, returns a single row or column as 1-d.
+
+```nim
+let a = arange(6).reshape(2, 3).astype(float) / 4.0
+savetxt(a, "a.csv")                 # 0.0,0.25,0.5 / 0.75,1.0,1.25
+echo loadtxt("a.csv")
+# array([[ 0.0, 0.25,  0.5],
+#        [0.75,  1.0, 1.25]])
+```
+
 ## With racoon
 
 A racoon column comes across as a 1-d array, and a frame as a design matrix.
@@ -1265,6 +1293,7 @@ echo a.neq(2)
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanArgmin`, `nanArgmax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
 | **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh`, `svd`, `pinv`, `matrixRank`, `cond`, `convolve`, `correlate` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `searchsorted`, `interp`, `cov`, `corr`, `normalize`, `zscore` |
+| **io** | `save`/`load` (`.npy`), `savetxt`/`loadtxt` (delimited text) |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
 | **inspect** | `shape`, `strides`, `ndim`, `size`, `len`, `isContiguous`, `dtype`, `describe`, `$`, `toSeq`, `item` |
 
