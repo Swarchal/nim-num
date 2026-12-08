@@ -312,6 +312,197 @@ proc choSolve*(l: NDArray[float], b: NDArray[float]): NDArray[float] =
     let x = choSolveVec(lower, n, b.select(All, j).toSeq())
     for i in 0 ..< n: result.buf[i * m + j] = x[i]
 
+# ------------------------------------------------- SVD ---------------------
+
+const maxSvdSweeps = 100
+
+proc completeOrthonormalColumns(q: var seq[float], rows, cols: int,
+                                filled: var seq[bool]) =
+  ## Fill every column of the row-major `rows`×`cols` matrix `q` not marked
+  ## `filled` so that all of them are orthonormal. The filled columns must
+  ## already be. Each new column is the first unit vector, in order, with a
+  ## good share of itself left over once the columns so far are projected
+  ## out — twice, since one Gram-Schmidt pass leaves rounding a second
+  ## removes. The leftovers' squares sum to the number of missing
+  ## dimensions, so some unit vector has at least `1/rows` of one, and
+  ## accepting `0.5/rows` means the normalising never divides by noise.
+  ## A rejected candidate only loses more as columns are added, so the scan
+  ## never goes back.
+  template Q(i, j: int): untyped = q[i * cols + j]
+  var candidate = 0
+  for j in 0 ..< cols:
+    if filled[j]: continue
+    while true:
+      if candidate >= rows:
+        raise newException(ValueError, "svd: could not complete the basis")
+      var residual = newSeq[float](rows)
+      residual[candidate] = 1.0
+      candidate.inc
+      for pass in 0 ..< 2:
+        for other in 0 ..< cols:
+          if not filled[other]: continue
+          var d = 0.0
+          for i in 0 ..< rows: d += Q(i, other) * residual[i]
+          for i in 0 ..< rows: residual[i] -= d * Q(i, other)
+      var squared = 0.0
+      for x in residual: squared += x * x
+      if squared >= 0.5 / float(rows):
+        let size = sqrt(squared)
+        for i in 0 ..< rows: Q(i, j) = residual[i] / size
+        filled[j] = true
+        break
+
+proc svd*(a: NDArray[float],
+          fullMatrices = false): tuple[u, s, vt: NDArray[float]] =
+  ## Singular value decomposition `A = U diag(s) Vᵀ`, as numpy's
+  ## `linalg.svd`: `s` descending, `U`'s columns and `Vᵀ`'s rows
+  ## orthonormal. For an m×n `A` with `k = min(m, n)`, `U` is m×k and `Vᵀ`
+  ## k×n; with `fullMatrices` they are m×m and n×n, their extra columns and
+  ## rows an orthonormal completion. A singular vector's sign is arbitrary
+  ## and need not agree with numpy's.
+  ##
+  ## One-sided Jacobi: rotate pairs of `A`'s columns until every pair is
+  ## orthogonal, at which point their lengths are the singular values.
+  ## Orthogonality is asked relative to the two columns' own lengths, which
+  ## is what gives even the tiny singular values full relative accuracy.
+  ##
+  ## A NaN or an infinity raises, as numpy's "SVD did not converge" does.
+  if a.ndim != 2:
+    raise newException(ValueError, "svd: A must be 2-d, got " & $a.shape)
+  let rows = a.shape[0]
+  let cols = a.shape[1]
+  if rows < cols:
+    # Jacobi wants the columns to be the shorter side: Aᵀ = V S Uᵀ
+    let transposed = svd(a.t, fullMatrices)
+    return (transposed.vt.t.copy(), transposed.s, transposed.u.t.copy())
+  var work = a.toSeq()
+  for x in work:
+    if isHole(x) or abs(x) == Inf:
+      raise newException(ValueError, "svd: A holds a NaN or an infinity")
+  template W(i, j: int): untyped = work[i * cols + j]
+  var v = newSeq[float](cols * cols)
+  template V(i, j: int): untyped = v[i * cols + j]
+  for i in 0 ..< cols: V(i, i) = 1.0
+  # Rotations keep the Frobenius norm, so it is fixed from the start. A
+  # column that cancels down to `eps` of it is rounding noise with no
+  # direction: no rotation can make it orthogonal to anything, and the
+  # sweeps would never end. It is left alone, its singular value read as
+  # the noise it is, and its column of U completed like a zero one.
+  var frobeniusSquared = 0.0
+  for x in work: frobeniusSquared += x * x
+  let negligible = epsilon(float) * sqrt(frobeniusSquared)
+  # LAPACK's dgesvj asks for orthogonality to `sqrt(m) * eps`: a dot
+  # product of m terms cannot be trusted further than that
+  let orthogonalEnough = sqrt(float(max(rows, 1))) * epsilon(float)
+
+  var converged = false
+  for sweep in 0 ..< maxSvdSweeps:
+    var rotated = false
+    for p in 0 ..< cols:
+      for q in p + 1 ..< cols:
+        var alpha = 0.0
+        var beta = 0.0
+        var gamma = 0.0
+        for i in 0 ..< rows:
+          alpha += W(i, p) * W(i, p)
+          beta += W(i, q) * W(i, q)
+          gamma += W(i, p) * W(i, q)
+        if sqrt(alpha) <= negligible or sqrt(beta) <= negligible: continue
+        if abs(gamma) <= orthogonalEnough * sqrt(alpha * beta): continue
+        rotated = true
+        # the same rotation `eigh` uses, on the 2×2 block of AᵀA that
+        # these three numbers are — but applied to A's columns, so AᵀA
+        # and its squared condition number are never formed
+        let zeta = (beta - alpha) / (2.0 * gamma)
+        var t = 1.0 / (abs(zeta) + hypot(zeta, 1.0))
+        if zeta < 0.0: t = -t
+        let c = 1.0 / sqrt(t * t + 1.0)
+        let s = t * c
+        for i in 0 ..< rows:
+          let wp = W(i, p)
+          let wq = W(i, q)
+          W(i, p) = c * wp - s * wq
+          W(i, q) = s * wp + c * wq
+        for i in 0 ..< cols:
+          let vp = V(i, p)
+          let vq = V(i, q)
+          V(i, p) = c * vp - s * vq
+          V(i, q) = s * vp + c * vq
+    if not rotated:
+      converged = true
+      break
+  if not converged:
+    raise newException(ValueError, "svd: Jacobi iteration did not converge")
+
+  # descending; the index breaks ties so the order is stable
+  var ordered = newSeq[(float, int)](cols)
+  for j in 0 ..< cols:
+    var squared = 0.0
+    for i in 0 ..< rows: squared += W(i, j) * W(i, j)
+    ordered[j] = (-sqrt(squared), j)
+  ordered.sort()
+
+  result.s = newNDArray[float](cols)
+  for j in 0 ..< cols: result.s.buf[j] = -ordered[j][0]
+  result.vt = newNDArray[float](cols, cols)
+  for i in 0 ..< cols:
+    for j in 0 ..< cols: result.vt.buf[i * cols + j] = V(j, ordered[i][1])
+
+  # U's columns are A's rotated columns over their lengths. A zero or
+  # negligible one has no direction to give, so it is completed like
+  # `fullMatrices`' extras.
+  let uCols = if fullMatrices: rows else: cols
+  var u = newSeq[float](rows * uCols)
+  var filled = newSeq[bool](uCols)
+  for j in 0 ..< cols:
+    let sigma = -ordered[j][0]
+    if sigma <= negligible: continue
+    let source = ordered[j][1]
+    for i in 0 ..< rows: u[i * uCols + j] = W(i, source) / sigma
+    filled[j] = true
+  completeOrthonormalColumns(u, rows, uCols, filled)
+  result.u = initNDArray[float](@[rows, uCols], u)
+
+proc pinv*(a: NDArray[float], rcond = 1e-15): NDArray[float] =
+  ## Moore-Penrose pseudo-inverse, as numpy's `linalg.pinv`: `V S⁺ Uᵀ`,
+  ## where `S⁺` inverts the singular values above `rcond` times the largest
+  ## and zeroes the rest. An m×n `A` gives an n×m answer.
+  let (u, s, vt) = svd(a)
+  let rows = a.shape[0]
+  let cols = a.shape[1]
+  let k = s.size
+  var largest = 0.0
+  for x in s: largest = max(largest, x)
+  let cutoff = rcond * largest
+  result = newNDArray[float](cols, rows)
+  for p in 0 ..< k:
+    let sigma = s.buf[p]
+    if sigma <= cutoff: continue
+    # one rank-one term of V S⁺ Uᵀ: column p of V times row p of Uᵀ
+    for i in 0 ..< cols:
+      let scaled = vt.buf[p * cols + i] / sigma
+      for j in 0 ..< rows:
+        result.buf[i * rows + j] += scaled * u.buf[j * k + p]
+
+proc matrixRank*(a: NDArray[float]): int =
+  ## The number of singular values above numpy's default tolerance,
+  ## `max(m, n) * eps * largest` — rounding leaves a dependent column a
+  ## singular value near 1e-16, not zero, so counting non-zeros would not do.
+  let s = svd(a).s
+  if s.size == 0: return 0
+  let tol = float(max(a.shape[0], a.shape[1])) * epsilon(float) * s.buf[0]
+  for x in s:
+    if x > tol: result.inc
+
+proc cond*(a: NDArray[float]): float =
+  ## The 2-norm condition number, largest singular value over smallest, as
+  ## numpy's `linalg.cond`. A singular matrix answers `Inf`.
+  let s = svd(a).s
+  if s.size == 0:
+    raise newException(ValueError, "cond: empty matrix")
+  let smallest = s.buf[s.size - 1]
+  if smallest == 0.0: Inf else: s.buf[0] / smallest
+
 # ------------------------------------------------- QR-based solvers --------
 
 type QR = object
@@ -399,35 +590,37 @@ proc qrSolveVec(qr: QR, rows, cols: int, b: seq[float]): seq[float] =
     result[i] = s / M(i, i)
 
 proc lstsq*(a, b: NDArray[float]): NDArray[float] =
-  ## Least-squares solution of an overdetermined `A x = b`, by Householder
-  ## QR. `b` may be a vector or a matrix of several right-hand sides; the
-  ## result has as many rows as `A` has columns.
+  ## Least-squares solution of `A x = b`, as numpy's `linalg.lstsq`. `b`
+  ## may be a vector or a matrix of several right-hand sides; the result
+  ## has as many rows as `A` has columns.
   ##
-  ## `A` must have full column rank and at least as many rows as columns —
-  ## an underdetermined system has a space of solutions rather than one, and
-  ## picking the shortest of them wants an SVD this library does not have.
+  ## A tall `A` of full column rank — the usual regression — is solved by
+  ## Householder QR. Anything else, a rank-deficient or an underdetermined
+  ## `A`, has a space of solutions rather than one, and gets the shortest of
+  ## them through the SVD, with numpy's default cutoff for the singular
+  ## values that count as zero.
   if a.ndim != 2:
     raise newException(ValueError, "lstsq: A must be 2-d, got " & $a.shape)
   let rows = a.shape[0]
   let cols = a.shape[1]
-  if rows < cols:
-    raise newException(ValueError,
-      "lstsq: A is " & $a.shape & " — underdetermined systems need an SVD")
   if b.shape.len == 0 or b.shape[0] != rows:
     raise newException(ValueError,
       "lstsq: A is " & $a.shape & " but b is " & $b.shape)
-  let qr = qrDecompose(a)
-  if qr.rankDeficient:
-    raise newException(ValueError, "lstsq: A is rank-deficient")
-  if b.ndim == 1:
-    return initNDArray[float](@[cols], qrSolveVec(qr, rows, cols, b.toSeq()))
-  if b.ndim != 2:
+  if b.ndim > 2:
     raise newException(ValueError, "lstsq: b must be 1-d or 2-d, got " & $b.shape)
-  let k = b.shape[1]
-  result = newNDArray[float](cols, k)
-  for j in 0 ..< k:
-    let x = qrSolveVec(qr, rows, cols, b.select(All, j).toSeq())
-    for i in 0 ..< cols: result.buf[i * k + j] = x[i]
+  if rows >= cols:
+    let qr = qrDecompose(a)
+    if not qr.rankDeficient:
+      if b.ndim == 1:
+        return initNDArray[float](@[cols], qrSolveVec(qr, rows, cols, b.toSeq()))
+      let k = b.shape[1]
+      result = newNDArray[float](cols, k)
+      for j in 0 ..< k:
+        let x = qrSolveVec(qr, rows, cols, b.select(All, j).toSeq())
+        for i in 0 ..< cols: result.buf[i * k + j] = x[i]
+      return
+  let rcond = float(max(rows, cols)) * epsilon(float)
+  matmul(pinv(a, rcond), b)
 
 type QRMode* {.pure.} = enum
   ## numpy's `mode` for `qr`. With `k = min(m, n)` for an m×n `A`:

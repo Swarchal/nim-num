@@ -812,6 +812,35 @@ echo eigvalsh(cov)
 # array([1.0, 3.0])
 ```
 
+`svd` is numpy's `linalg.svd` — `U`, the singular values descending, and
+`Vᵀ` — by one-sided Jacobi. `matrixRank`, `cond` and `pinv` are readings of
+it, and `lstsq` falls back on it for a rank-deficient or underdetermined
+system, returning the shortest of the many solutions, as numpy does:
+
+```nim
+let a = arr(@[@[1.0, 1.0], @[2.0, 2.0], @[3.0, 3.0]])   # the columns repeat
+let (u, s, vt) = svd(a)
+
+echo u.shape, " ", vt.shape
+# @[3, 2] @[2, 2]
+
+echo s
+# array([5.2915,    0.0])
+
+echo matrixRank(a)
+# 1
+
+echo cond(arr(@[@[1.0, 2.0], @[3.0, 4.0]]))
+# 14.933034373659256
+
+echo pinv(arr(@[@[1.0, 2.0], @[3.0, 4.0], @[5.0, 6.0]]))
+# array([[ -1.33333, -0.333333,  0.666667],
+#        [  1.08333,  0.333333, -0.416667]])
+
+echo lstsq(a, toNDArray(@[1.0, 2.0, 3.0]))  # x0 + x1 = 1: the shortest such x
+# array([0.5, 0.5])
+```
+
 ## Statistics
 
 ```nim
@@ -1168,7 +1197,7 @@ echo a.neq(2)
 | **index** | `a[i, j]`, `a[1, All]`, `a[Rest, 0]`, `a[0..2, 1..^1]`, `span(0, 8, 2)`, `a[mask]`, `take`, `nonZero`, `row`, `col`, and the assigning form of each |
 | **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
-| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh` |
+| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh`, `svd`, `pinv`, `matrixRank`, `cond` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `cov`, `corr`, `normalize`, `zscore` |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
 | **inspect** | `shape`, `strides`, `ndim`, `size`, `len`, `isContiguous`, `dtype`, `describe`, `$`, `toSeq`, `item` |

@@ -144,14 +144,26 @@ suite "solving":
     check allclose(coef, toNDArray(@[@[2.0, -1.0], @[1.0, 4.0]]))
     check allclose(lstsq(design, ys[All, 0..0]), toNDArray(@[@[2.0], @[1.0]]))
 
-  test "lstsq rejects what it cannot solve":
-    let wide = ones[float](2, 3)
-    expect ValueError: discard lstsq(wide, toNDArray(@[1.0, 2.0]))
-    # a repeated column is rank-deficient: R has a zero on its diagonal
-    let dup = toNDArray(@[@[1.0, 1.0], @[2.0, 2.0], @[3.0, 3.0]])
-    expect ValueError: discard lstsq(dup, toNDArray(@[1.0, 2.0, 3.0]))
+  test "lstsq rejects mismatched shapes":
     let design = ones[float](4, 2)
     expect ValueError: discard lstsq(design, toNDArray(@[1.0, 2.0]))
+    expect ValueError: discard lstsq(design, scalarArray(1.0))
+    expect ValueError: discard lstsq(toNDArray(@[1.0, 2.0]), toNDArray(@[1.0, 2.0]))
+
+  test "lstsq gives the minimum-norm solution where there are many":
+    # numpy's answers. A repeated column is rank-deficient: every x with
+    # x0 + x1 = 1 fits exactly, and the shortest is the middle one
+    let dup = toNDArray(@[@[1.0, 1.0], @[2.0, 2.0], @[3.0, 3.0]])
+    check allclose(lstsq(dup, toNDArray(@[1.0, 2.0, 3.0])), toNDArray(@[0.5, 0.5]))
+    check allclose(lstsq(ones[float](1, 2), toNDArray(@[2.0])), toNDArray(@[1.0, 1.0]))
+    let wide = toNDArray(@[@[1.0, 2.0, 3.0], @[4.0, 5.0, 6.0]])
+    let x = lstsq(wide, toNDArray(@[1.0, 2.0]))
+    check allclose(x, toNDArray(@[-0.0555555556, 0.1111111111, 0.2777777778]))
+    check allclose(matmul(wide, x), toNDArray(@[1.0, 2.0]))
+    # several right-hand sides take the same route
+    let xs = lstsq(wide, toNDArray(@[@[1.0, 0.0], @[2.0, 1.0]]))
+    check xs.shape == @[3, 2]
+    check allclose(xs[All, 0], x)
 
 suite "qr":
   proc isUpperTriangular(r: NDArray[float]): bool =
@@ -385,3 +397,120 @@ suite "symmetric eigen":
     for bad in [scalarArray(2.0), toNDArray(@[1.0, 2.0]), zeros[float](2, 3)]:
       expect ValueError: discard eigh(bad)
       expect ValueError: discard eigvalsh(bad)
+
+suite "svd":
+  let tall = toNDArray(@[@[1.0, 2.0], @[3.0, 4.0], @[5.0, 6.0]])
+
+  proc hasOrthonormalColumns(q: NDArray[float]): bool =
+    allclose(matmul(q.t, q), eye[float](q.shape[1]), atol = 1e-12)
+
+  proc reconstructs(a: NDArray[float], fullMatrices: bool): bool =
+    let (u, s, vt) = svd(a, fullMatrices)
+    var sigma = zeros[float](u.shape[1], vt.shape[0])
+    for i in 0 ..< s.size: sigma[i, i] = s[i]
+    allclose(matmul(matmul(u, sigma), vt), a, atol = 1e-12)
+
+  proc sameUpToSign(a, b: NDArray[float]): bool =
+    for j in 0 ..< a.shape[1]:
+      if not (allclose(a[All, j], b[All, j]) or
+              allclose(a[All, j], b[All, j] * -1.0)): return false
+    true
+
+  test "svd matches numpy":
+    let (u, s, vt) = svd(tall)
+    check allclose(s, toNDArray(@[9.5255180916, 0.5143005807]))
+    check sameUpToSign(u, toNDArray(@[@[-0.2298476964, 0.8834610177],
+                                      @[-0.5247448188, 0.2407824921],
+                                      @[-0.8196419411, -0.4018960334]]))
+    check sameUpToSign(vt.t, toNDArray(@[@[-0.6196294838, -0.7848944533],
+                                         @[-0.7848944533, 0.6196294838]]).t)
+
+  test "shapes, reduced and full, tall and wide":
+    for a in [tall, tall.t]:
+      let m = a.shape[0]
+      let n = a.shape[1]
+      let k = min(m, n)
+      let reduced = svd(a)
+      check reduced.u.shape == @[m, k]
+      check reduced.s.shape == @[k]
+      check reduced.vt.shape == @[k, n]
+      let full = svd(a, fullMatrices = true)
+      check full.u.shape == @[m, m]
+      check full.vt.shape == @[n, n]
+      for r in [reduced, full]:
+        check hasOrthonormalColumns(r.u)
+        check hasOrthonormalColumns(r.vt.t)
+      check reconstructs(a, false)
+      check reconstructs(a, true)
+
+  test "values are descending and non-negative":
+    let a = toNDArray(@[@[0.0, 0.0, 3.0], @[0.0, -7.0, 0.0], @[1.0, 0.0, 0.0]])
+    check svd(a).s.toSeq() == @[7.0, 3.0, 1.0]
+    check reconstructs(a, false)
+
+  test "a rank-deficient matrix keeps orthonormal singular vectors":
+    let dup = toNDArray(@[@[1.0, 1.0], @[2.0, 2.0], @[3.0, 3.0]])
+    let (u, s, _) = svd(dup)
+    check abs(s[1]) < 1e-14
+    check hasOrthonormalColumns(u)
+    check reconstructs(dup, false)
+    let zero = zeros[float](3, 2)                 # every column completed
+    check svd(zero).s.toSeq() == @[0.0, 0.0]
+    check hasOrthonormalColumns(svd(zero, fullMatrices = true).u)
+
+  test "a larger random matrix":
+    let a = randn(30, 12)
+    check reconstructs(a, false)
+    check reconstructs(a.t, true)
+    check allclose(svd(a).s * svd(a).s, eigvalsh(matmul(a.t, a)).flip(0))
+
+  test "tiny singular values keep their relative accuracy":
+    # diag(1, 1e-12, 1e-24) rotated: going through AᵀA would square the
+    # smallest to 1e-48, far below the largest's rounding, and lose it
+    let rotation = qr(randn(3, 3)).q
+    let a = matmul(matmul(rotation, diag(toNDArray(@[1.0, 1e-12, 1e-24]))), rotation.t)
+    let s = svd(a).s
+    check abs(s[0] - 1.0) < 1e-13
+    check abs(s[1] / 1e-12 - 1.0) < 1e-3
+
+  test "empty matrices":
+    check svd(zeros[float](3, 0)).u.shape == @[3, 0]
+    check svd(zeros[float](3, 0)).s.shape == @[0]
+    check svd(zeros[float](3, 0), fullMatrices = true).u == eye[float](3)
+    check svd(zeros[float](0, 2), fullMatrices = true).vt == eye[float](2)
+
+  test "svd rejects malformed or non-finite input":
+    for bad in [scalarArray(2.0), toNDArray(@[1.0, 2.0])]:
+      expect ValueError: discard svd(bad)
+    for hole in [NaN, Inf]:
+      expect ValueError: discard svd(toNDArray(@[@[1.0, hole], @[0.0, 1.0]]))
+
+  test "pinv matches numpy and is a generalised inverse":
+    let p = pinv(tall)
+    check p.shape == @[2, 3]
+    check allclose(p, toNDArray(@[@[-1.3333333333, -0.3333333333, 0.6666666667],
+                                  @[1.0833333333, 0.3333333333, -0.4166666667]]))
+    check allclose(matmul(matmul(tall, p), tall), tall)
+    let square = toNDArray(@[@[2.0, 1.0], @[1.0, 3.0]])
+    check allclose(pinv(square), inv(square))
+    let dup = toNDArray(@[@[1.0, 1.0], @[2.0, 2.0], @[3.0, 3.0]])
+    check allclose(matmul(matmul(dup, pinv(dup)), dup), dup)
+    check pinv(zeros[float](2, 3)) == zeros[float](3, 2)
+
+  test "matrixRank":
+    check matrixRank(tall) == 2
+    check matrixRank(toNDArray(@[@[1.0, 1.0], @[2.0, 2.0], @[3.0, 3.0]])) == 1
+    check matrixRank(eye[float](4)) == 4
+    check matrixRank(zeros[float](3, 3)) == 0
+    check matrixRank(zeros[float](0, 3)) == 0
+    # a dummy-coded design with its intercept: the dummies sum to it
+    let design = toNDArray(@[@[1.0, 1.0, 0.0], @[1.0, 0.0, 1.0],
+                             @[1.0, 1.0, 0.0], @[1.0, 0.0, 1.0]])
+    check matrixRank(design) == 2
+
+  test "cond":
+    check abs(cond(tall) - 18.521305341258135) < 1e-10
+    check cond(eye[float](3)) == 1.0
+    check cond(ones[float](2, 2)) > 1e15 or cond(ones[float](2, 2)) == Inf
+    check cond(zeros[float](2, 2)) == Inf
+    expect ValueError: discard cond(zeros[float](0, 0))
