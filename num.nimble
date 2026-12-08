@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.1.0"
+version       = "0.1.1"
 author        = "Scott Warchal"
 description   = "N-dimensional numeric arrays for Nim, in the spirit of numpy"
 license       = "MIT"
