@@ -531,6 +531,16 @@ echo b
 # array([  0, 100, 200, 300])
 ```
 
+When the operation is already a proc — passed in from elsewhere, or one you
+would rather see type errors from directly — `map` takes it as a value:
+
+```nim
+proc half(x: int): float = x.float / 2.0
+
+echo arange(4).map(half)
+# array([0.0, 0.5, 1.0, 1.5])
+```
+
 ## Reductions
 
 Every fold works on the whole array, or along one axis. An axis reduction
@@ -1093,7 +1103,7 @@ echo a.neq(2)
 | **create** | `toNDArray`/`arr`, `zeros`, `ones`, `full`, `empty`, `arange`, `linspace`, `logspace`, `eye`, `identity`, `meshgrid`, `zerosLike`, `onesLike`, `fullLike` |
 | **shape** | `reshape`, `ravel`, `flatten`, `transpose`/`t`, `swapAxes`, `moveAxis`, `expandDims`, `squeeze`, `flip`, `broadcastTo`, `broadcastShapes`, `concat`, `stack`, `vstack`, `hstack`, `astype` |
 | **index** | `a[i, j]`, `a[1, All]`, `a[Rest, 0]`, `a[0..2, 1..^1]`, `span(0, 8, 2)`, `a[mask]`, `take`, `nonZero`, `row`, `col`, and the assigning form of each |
-| **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt` |
+| **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
 | **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `cov`, `corr`, `normalize`, `zscore` |

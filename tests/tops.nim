@@ -214,6 +214,20 @@ suite "where and mapping":
   test "zipIt sees x and y":
     check zipIt(arange(3), arange(3), x * y).toSeq() == @[0, 1, 4]
 
+  test "map takes a proc value, named, anonymous or capturing":
+    proc half(x: int): float = x.float / 2.0
+    check arange(4).map(half) == toNDArray(@[0.0, 0.5, 1.0, 1.5])
+    check arange(3).map(proc(x: int): bool = x > 0).toSeq() == @[false, true, true]
+    let offset = 10
+    let shift = proc(x: int): int = x + offset
+    check arange(3).map(shift).toSeq() == @[10, 11, 12]
+    check map(toNDArray(@[4.0, 9.0]), sqrt).toSeq() == @[2.0, 3.0]
+    let m = arange(6).reshape(2, 3)
+    let doubled = m.map(proc(x: int): int = 2 * x)
+    check doubled.shape == @[2, 3]
+    check m.transpose().map(half) == m.transpose().mapIt(it.float / 2.0)
+    check @[1, 2].map(proc(x: int): int = x * 3) == @[3, 6] # sequtils' own
+
   test "mapIt and applyIt leave std/sequtils' own alone":
     # this file imports std/sequtils: an untyped first parameter made both
     # calls ambiguous for a seq and captured `applyIt` on one outright

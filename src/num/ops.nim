@@ -65,6 +65,14 @@ template applyIt*[T](a: var NDArray[T], op: untyped) =
     let it {.inject.} = a.buf[off]
     a.buf[off] = op
 
+proc map*[T, U](a: NDArray[T], f: proc(x: T): U): NDArray[U] =
+  ## `f` applied to each element: `mapIt` for when the operation is already
+  ## a proc — passed in as a value, or built elsewhere from a scalar one. A
+  ## type error then points at the call, not into a template expansion.
+  ## `f` is a closure, so it may capture; a plain proc converts to one.
+  ## Slower than `mapIt` by an indirect call per element.
+  mapIt(a, f(it))
+
 # --------------------------------------------------------- arithmetic -----
 
 proc scalarArray*[T](s: T): NDArray[T] =
