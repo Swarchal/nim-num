@@ -273,15 +273,17 @@ proc cov*[T](a, b: NDArray[T], ddof = 1): float =
   s / float(xs.len - ddof)
 
 proc corr*[T](a, b: NDArray[T]): float =
-  ## Pearson correlation. Undefined when either side is constant, which
-  ## raises rather than returning a NaN that would propagate silently.
+  ## Pearson correlation. Undefined when either side is constant, and that
+  ## gives NaN, as numpy's `corrcoef` and scipy's `pearsonr` do: NaN is how
+  ## the rest of the library says "no answer" (`median`, `quantile`), and a
+  ## NaN input already gave one, so a caller has one failure mode, not two.
   ## Clamped to [-1, 1], as numpy's `corrcoef` is: rounding can carry a
   ## perfect correlation to 1.0000000000000009, and `sqrt(1 - r * r)` is
   ## then NaN. `clamp` compares with `<`/`>`, so a NaN passes through.
   let sa = std(a, ddof = 1)
   let sb = std(b, ddof = 1)
   if sa == 0.0 or sb == 0.0:
-    raise newException(ValueError, "corr: a constant input has no correlation")
+    return NaN
   clamp(cov(a, b) / (sa * sb), -1.0, 1.0)
 
 proc normalize*[T: SomeFloat](a: NDArray[T]): NDArray[T] =

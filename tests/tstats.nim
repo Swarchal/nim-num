@@ -177,7 +177,9 @@ suite "two-variable summaries":
     check abs(cov(x, x) - variance(x, ddof = 1)) < 1e-12
     check abs(corr(x, x) - 1.0) < 1e-12
     check abs(corr(x, x * -1.0) + 1.0) < 1e-12
-    expect ValueError: discard corr(x, ones[float](4))
+    check corr(x, ones[float](4)).isNaN
+    check corr(ones[float](4), x).isNaN
+    check corr(x, toNDArray(@[1.0, NaN, 3.0, 4.0])).isNaN
 
   test "corr stays within [-1, 1] when rounding would carry it past":
     # Unclamped, this search reached 1.0000000000000009 (issue #2).
