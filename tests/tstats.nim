@@ -1,4 +1,4 @@
-import std/[unittest, math, options]
+import std/[unittest, math, options, random]
 import num
 
 suite "order statistics":
@@ -178,6 +178,18 @@ suite "two-variable summaries":
     check abs(corr(x, x) - 1.0) < 1e-12
     check abs(corr(x, x * -1.0) + 1.0) < 1e-12
     expect ValueError: discard corr(x, ones[float](4))
+
+  test "corr stays within [-1, 1] when rounding would carry it past":
+    # Unclamped, this search reached 1.0000000000000009 (issue #2).
+    randomize(1)
+    for trial in 0 ..< 20000:
+      let n = 3 + rand(50)
+      var xs = newSeq[float](n)
+      for i in 0 ..< n:
+        xs[i] = rand(1000.0)
+      let a = xs.toNDArray
+      check corr(a, a * 3.0 + 1.0) <= 1.0
+      check corr(a, a * -3.0 + 1.0) >= -1.0
 
   test "normalize and zscore":
     check normalize(x).toSeq() == @[0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]
