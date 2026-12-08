@@ -841,6 +841,27 @@ echo lstsq(a, toNDArray(@[1.0, 2.0, 3.0]))  # x0 + x1 = 1: the shortest such x
 # array([0.5, 0.5])
 ```
 
+`convolve` and `correlate` are numpy's 1-d ones, with the same three modes.
+`same` and `valid` can be written bare, but `full` has to be
+`ConvolveMode.full`, since a bare `full` is the array-creation proc:
+
+```nim
+let x = toNDArray(@[1.0, 2.0, 4.0, 8.0, 16.0])
+let window = full[float]([3], 1.0 / 3.0)
+
+echo convolve(x, window, valid)            # a three-point moving average
+# array([2.33333, 4.66667, 9.33333])
+
+echo convolve(toNDArray(@[0.5, 0.5]), toNDArray(@[0.5, 0.5]))   # heads in two tosses
+# array([0.25,  0.5, 0.25])
+
+echo convolve(toNDArray(@[1, 2, 3]), toNDArray(@[0, 1, 2]), same)
+# array([1, 4, 7])
+
+echo correlate(x, x, ConvolveMode.full)    # autocorrelation at every lag
+# array([ 16.0,  40.0,  84.0, 170.0, 341.0, 170.0,  84.0,  40.0,  16.0])
+```
+
 ## Statistics
 
 ```nim
@@ -1227,7 +1248,7 @@ echo a.neq(2)
 | **index** | `a[i, j]`, `a[1, All]`, `a[Rest, 0]`, `a[0..2, 1..^1]`, `span(0, 8, 2)`, `a[mask]`, `take`, `nonZero`, `row`, `col`, and the assigning form of each |
 | **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
-| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh`, `svd`, `pinv`, `matrixRank`, `cond` |
+| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh`, `svd`, `pinv`, `matrixRank`, `cond`, `convolve`, `correlate` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `searchsorted`, `interp`, `cov`, `corr`, `normalize`, `zscore` |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
 | **inspect** | `shape`, `strides`, `ndim`, `size`, `len`, `isContiguous`, `dtype`, `describe`, `$`, `toSeq`, `item` |

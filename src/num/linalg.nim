@@ -62,6 +62,68 @@ proc outer*[T](a, b: NDArray[T]): NDArray[T] =
   ## Outer product of two vectors: `a` as a column times `b` as a row.
   matmul(a.reshape(a.size, 1), b.reshape(1, b.size))
 
+type ConvolveMode* {.pure.} = enum
+  ## How much of a 1-d convolution or correlation to keep, as numpy's `mode`:
+  ## `full` is every position where the two overlap at all (`n + m - 1`),
+  ## `same` the central `max(n, m)` of those, and `valid` only the positions
+  ## where they overlap completely (`max(n, m) - min(n, m) + 1`).
+  ##
+  ## `same` and `valid` can be written bare, but `full` must be written
+  ## `ConvolveMode.full`: a bare `full` is the array-creation proc.
+  full
+  same
+  valid
+
+func checkConvolvable[T](a, v: NDArray[T], who: string) =
+  if a.ndim != 1 or v.ndim != 1:
+    raise newException(ValueError, who & " takes two 1-d arrays")
+  if a.size == 0 or v.size == 0:
+    raise newException(ValueError, who & " of an empty array")
+
+func convolveSeqs[T](a, v: seq[T], mode: ConvolveMode): seq[T] =
+  ## The direct O(n·m) convolution, cut down to `mode`. Convolution is
+  ## symmetric, so the longer input is made `longer` and the window is
+  ## measured from the shorter one, which is how numpy places `same`.
+  let longer = if a.len >= v.len: a else: v
+  let shorter = if a.len >= v.len: v else: a
+  var fullResult = newSeq[T](longer.len + shorter.len - 1)
+  for i in 0 ..< longer.len:
+    for j in 0 ..< shorter.len:
+      fullResult[i + j] = fullResult[i + j] + longer[i] * shorter[j]
+  let (start, length) =
+    case mode
+    of ConvolveMode.full: (0, fullResult.len)
+    of ConvolveMode.same: ((shorter.len - 1) div 2, longer.len)
+    of ConvolveMode.valid: (shorter.len - 1, longer.len - shorter.len + 1)
+  fullResult[start ..< start + length]
+
+proc convolve*[T](a, v: NDArray[T], mode = ConvolveMode.full): NDArray[T] =
+  ## Discrete linear convolution of two 1-d arrays, numpy's `convolve`:
+  ## `result[k] = sum(a[i] * v[k - i])` over the `i` where both exist.
+  ## The order of the inputs does not matter.
+  checkConvolvable(a, v, "convolve")
+  let values = convolveSeqs(a.toSeq(), v.toSeq(), mode)
+  initNDArray[T](@[values.len], values)
+
+proc correlate*[T](a, v: NDArray[T], mode = ConvolveMode.valid): NDArray[T] =
+  ## Cross-correlation of two 1-d arrays, numpy's `correlate`:
+  ## `result[k] = sum(a[i + k] * v[i])`, which is `convolve` with `v`
+  ## reversed. Unlike `convolve` the order matters: when `v` is the longer
+  ## one, numpy correlates the other way round and reverses the result, so
+  ## swapping the arguments reverses the answer, and so does this.
+  checkConvolvable(a, v, "correlate")
+  var values: seq[T]
+  if v.size > a.size:
+    var aReversed = a.toSeq()
+    aReversed.reverse()
+    values = convolveSeqs(v.toSeq(), aReversed, mode)
+    values.reverse()
+  else:
+    var vReversed = v.toSeq()
+    vReversed.reverse()
+    values = convolveSeqs(a.toSeq(), vReversed, mode)
+  initNDArray[T](@[values.len], values)
+
 proc trace*[T](a: NDArray[T]): T =
   if a.ndim != 2: raise newException(ValueError, "trace takes a 2-d array")
   result = T(0)

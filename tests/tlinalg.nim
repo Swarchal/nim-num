@@ -62,6 +62,53 @@ suite "products":
       check isNaN(norm(toNDArray(@[NaN, 1.0]), p))
       check isNaN(norm(toNDArray(@[1.0, NaN]), p))
 
+suite "convolution":
+  test "convolve matches numpy in every mode":
+    let a = toNDArray(@[1.0, 2.0, 3.0])
+    let v = toNDArray(@[0.0, 1.0, 0.5])
+    check convolve(a, v).toSeq() == @[0.0, 1.0, 2.5, 4.0, 1.5]
+    check convolve(a, v, same).toSeq() == @[1.0, 2.5, 4.0]
+    check convolve(a, v, valid).toSeq() == @[2.5]
+
+  test "convolve centres same on the shorter input, and ignores order":
+    let a = toNDArray(@[1, 2, 3, 4, 5])
+    let v = toNDArray(@[1, 1, 1, 1])
+    check convolve(a, v, ConvolveMode.same).toSeq() == @[3, 6, 10, 14, 12]
+    let short = toNDArray(@[1, 2])
+    let long = toNDArray(@[1, 10, 100, 1000])
+    check convolve(short, long, same).toSeq() == @[1, 12, 120, 1200]
+    for mode in ConvolveMode:
+      check convolve(short, long, mode) == convolve(long, short, mode)
+
+  test "convolve of two pmfs is the pmf of the sum":
+    let coin = toNDArray(@[0.5, 0.5])
+    let biased = toNDArray(@[0.25, 0.75])
+    check convolve(coin, biased).toSeq() == @[0.125, 0.5, 0.375]
+
+  test "a moving average is a valid convolution":
+    let x = toNDArray(@[1.0, 2.0, 3.0, 4.0, 5.0])
+    let window = full[float]([3], 1.0 / 3.0)
+    check allclose(convolve(x, window, valid), toNDArray(@[2.0, 3.0, 4.0]))
+
+  test "correlate matches numpy, including the reversal when v is longer":
+    let a = toNDArray(@[1.0, 2.0, 3.0])
+    let v = toNDArray(@[0.0, 1.0, 0.5])
+    check correlate(a, v, ConvolveMode.full).toSeq() == @[0.5, 2.0, 3.5, 3.0, 0.0]
+    check correlate(a, v, same).toSeq() == @[2.0, 3.5, 3.0]
+    check correlate(toNDArray(@[1.0, 2.0, 3.0, 4.0]),
+                    toNDArray(@[1.0, 1.0])).toSeq() == @[3.0, 5.0, 7.0]
+    let short = toNDArray(@[1, 2])
+    let long = toNDArray(@[1, 10, 100])
+    check correlate(short, long, ConvolveMode.full).toSeq() == @[100, 210, 21, 2]
+    check correlate(short, long, same).toSeq() == @[210, 21, 2]
+    check correlate(short, long).toSeq() == @[210, 21]
+
+  test "convolve and correlate reject what they cannot use":
+    let a = toNDArray(@[1.0, 2.0])
+    expect ValueError: discard convolve(a, zeros[float](0))
+    expect ValueError: discard correlate(zeros[float](0), a)
+    expect ValueError: discard convolve(a, zeros[float](1, 2))
+
 suite "solving":
   let a = toNDArray(@[@[2.0, 1.0], @[1.0, 3.0]])
 
