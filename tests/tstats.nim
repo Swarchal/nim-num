@@ -184,6 +184,59 @@ suite "distributions of values":
           let counts = histogram(toNDArray(@[edges[k]]), bins = bins, range = r)[0]
           check counts[min(k, bins - 1)] == 1
 
+suite "searchsorted and interp":
+  test "searchsorted matches numpy on both sides":
+    let sortedValues = toNDArray(@[1.0, 2.0, 2.0, 3.0, NaN])
+    let values = toNDArray(@[0.0, 2.0, 2.5, 3.0, 4.0, NaN])
+    check searchsorted(sortedValues, values).toSeq() == @[0, 1, 3, 3, 4, 4]
+    check searchsorted(sortedValues, values, Side.right).toSeq() ==
+      @[0, 3, 3, 4, 4, 5]
+    check searchsorted(sortedValues, 2.0) == 1
+    check searchsorted(sortedValues, 2.0, right) == 3
+
+  test "searchsorted keeps the shape of the values":
+    let positions = searchsorted(toNDArray(@[1, 3, 5]),
+                                 toNDArray(@[@[0, 3], @[4, 6]]))
+    check positions.shape == @[2, 2]
+    check positions.toSeq() == @[0, 1, 2, 3]
+
+  test "searchsorted into nothing, and rejects a 2-d table":
+    check searchsorted(zeros[float](0), 1.0) == 0
+    expect ValueError: discard searchsorted(zeros[float](2, 2), 1.0)
+
+  test "interp matches numpy":
+    let xp = toNDArray(@[1.0, 2.0, 2.0, 3.0])
+    let fp = toNDArray(@[10.0, 20.0, 30.0, 40.0])
+    let x = toNDArray(@[0.0, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0])
+    check interp(x, xp, fp).toSeq() ==
+      @[10.0, 10.0, 15.0, 30.0, 35.0, 40.0, 40.0]
+    check interp(toNDArray(@[NaN]), xp, fp)[0].isNaN
+
+  test "interp takes left and right when given, NaN included":
+    let xp = toNDArray(@[1.0, 2.0])
+    let fp = toNDArray(@[10.0, 20.0])
+    let ends = interp(toNDArray(@[0.0, 3.0]), xp, fp, left = some(NaN),
+                      right = some(-1.0))
+    check ends[0].isNaN
+    check ends[1] == -1.0
+
+  test "interp keeps the shape of x, and copes with one point and Inf":
+    let x = toNDArray(@[@[0.5, 1.5]])
+    let single = interp(x, toNDArray(@[1.0]), toNDArray(@[7.0]))
+    check single.shape == @[1, 2]
+    check single.toSeq() == @[7.0, 7.0]
+    let infinite = interp(toNDArray(@[1.25, 2.75]), toNDArray(@[1.0, 2.0, 3.0]),
+                          toNDArray(@[0.0, Inf, 1.0]))
+    check infinite.toSeq() == @[Inf, Inf]
+
+  test "interp rejects what it cannot use":
+    let xp = toNDArray(@[1.0, 2.0])
+    expect ValueError: discard interp(xp, xp, toNDArray(@[1.0]))
+    expect ValueError: discard interp(xp, zeros[float](0), zeros[float](0))
+    expect ValueError: discard interp(xp, toNDArray(@[2.0, 1.0]), xp)
+    expect ValueError: discard interp(xp, toNDArray(@[NaN]), toNDArray(@[1.0]))
+    expect ValueError: discard interp(xp, zeros[float](1, 2), zeros[float](1, 2))
+
 suite "two-variable summaries":
   let x = toNDArray(@[1.0, 2.0, 3.0, 4.0])
 

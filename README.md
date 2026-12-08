@@ -946,6 +946,36 @@ echo histogram(a, bins = 2)[1]
 # array([ 0.0,  5.0, 10.0])
 ```
 
+`searchsorted` finds where values would go in a sorted 1-d array, and
+`interp` evaluates the straight lines through a table of points. Outside the
+table `interp` gives the end values unless `left`/`right` say otherwise; they
+are `Option`s, like `histogram`'s range, so NaN can be asked for:
+
+```nim
+import std/options
+
+let edges = toNDArray(@[0.0, 1.0, 2.0, 3.0])
+let values = toNDArray(@[0.5, 2.0, 3.0])
+
+echo searchsorted(edges, values)
+# array([1, 2, 3])
+
+echo searchsorted(edges, values, right)    # after a run of equal values
+# array([1, 3, 4])
+
+echo searchsorted(edges, 2.0)
+# 2
+
+let xp = toNDArray(@[0.0, 1.0, 2.0])
+let fp = toNDArray(@[0.0, 10.0, 0.0])
+
+echo interp(toNDArray(@[-1.0, 0.5, 1.5, 3.0]), xp, fp)
+# array([0.0, 5.0, 5.0, 0.0])
+
+echo interp(toNDArray(@[-1.0, 3.0]), xp, fp, left = some(NaN), right = some(NaN))
+# array([nan, nan])
+```
+
 ## Random
 
 The generator is `std/random`'s global one, so these are `proc`, not `func`.
@@ -1198,7 +1228,7 @@ echo a.neq(2)
 | **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
 | **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh`, `svd`, `pinv`, `matrixRank`, `cond` |
-| **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `cov`, `corr`, `normalize`, `zscore` |
+| **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `searchsorted`, `interp`, `cov`, `corr`, `normalize`, `zscore` |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
 | **inspect** | `shape`, `strides`, `ndim`, `size`, `len`, `isContiguous`, `dtype`, `describe`, `$`, `toSeq`, `item` |
 

@@ -76,6 +76,105 @@ proc argsort*[T](a: NDArray[T], ascending = true): NDArray[int] =
     if c != 0: (if ascending: c else: -c) else: cmp(i, j))
   initNDArray[int](@[idx.len], idx)
 
+type Side* {.pure.} = enum
+  ## Which end of a run of equal values `searchsorted` lands on, as numpy's
+  ## `side="left"`/`side="right"`.
+  left
+  right
+
+func insertionPoint[T](sortedValues: seq[T], value: T, side: Side): int =
+  ## Binary search over an already sorted seq. `left` gives the first
+  ## position whose value is not below `value`, `right` the first whose value
+  ## is above it. Compares with `nanLast`, so NaN sits after every number,
+  ## where `sortedArray` puts it.
+  var low = 0
+  var high = sortedValues.len
+  while low < high:
+    let middle = (low + high) div 2
+    let order = nanLast(sortedValues[middle], value)
+    let goesAfterMiddle =
+      if side == Side.left: order < 0 else: order <= 0
+    if goesAfterMiddle: low = middle + 1
+    else: high = middle
+  low
+
+func checkSearchable[T](sortedValues: NDArray[T]) =
+  if sortedValues.ndim != 1:
+    raise newException(ValueError,
+      "searchsorted: sortedValues must be 1-d, got shape " & $sortedValues.shape)
+
+proc searchsorted*[T](sortedValues: NDArray[T], values: NDArray[T],
+                      side = Side.left): NDArray[int] =
+  ## Where each of `values` would be inserted into `sortedValues` to keep it
+  ## sorted, in an array of the same shape as `values`. `sortedValues` must
+  ## be 1-d and sorted ascending with NaN last, as `sortedArray` returns it;
+  ## that is not checked, since checking would cost more than the search.
+  checkSearchable(sortedValues)
+  let sortedSeq = sortedValues.toSeq()
+  var positions = newSeq[int](values.size)
+  var i = 0
+  for value in values:
+    positions[i] = insertionPoint(sortedSeq, value, side)
+    inc i
+  initNDArray[int](values.shape, positions)
+
+proc searchsorted*[T](sortedValues: NDArray[T], value: T,
+                      side = Side.left): int =
+  ## The single-value form of `searchsorted`.
+  checkSearchable(sortedValues)
+  insertionPoint(sortedValues.toSeq(), value, side)
+
+proc interp*(x, xp, fp: NDArray[float], left = none(float),
+             right = none(float)): NDArray[float] =
+  ## The piecewise-linear function through the points `(xp, fp)`, evaluated
+  ## at every element of `x`; the result has the shape of `x`. `xp` must be
+  ## non-decreasing, which is checked.
+  ##
+  ## Below `xp[0]` the answer is `left` and above `xp[^1]` it is `right`,
+  ## defaulting to `fp[0]` and `fp[^1]` as in numpy. They are `Option`s
+  ## rather than NaN-means-not-given for the reason `histogram`'s range is:
+  ## NaN outside the table is a reasonable thing to ask for, so it cannot
+  ## also mean "not given". Write `left = some(NaN)`.
+  ##
+  ## Where `xp` repeats a value, `x` equal to it takes the last matching
+  ## `fp`, as numpy does. NaN in `x` gives NaN.
+  if xp.ndim != 1 or fp.ndim != 1:
+    raise newException(ValueError, "interp: xp and fp must be 1-d")
+  if xp.size != fp.size:
+    raise newException(ValueError,
+      "interp: xp has " & $xp.size & " points but fp has " & $fp.size)
+  if xp.size == 0:
+    raise newException(ValueError, "interp: xp and fp are empty")
+  let xs = xp.toSeq()
+  let fs = fp.toSeq()
+  for i in 1 ..< xs.len:
+    if not (xs[i] >= xs[i - 1]):   # written so that a NaN fails it too
+      raise newException(ValueError, "interp: xp must be non-decreasing")
+  if isHole(xs[0]):
+    raise newException(ValueError, "interp: xp must not contain NaN")
+  let below = left.get(fs[0])
+  let above = right.get(fs[^1])
+  var values = newSeq[float](x.size)
+  var i = 0
+  for point in x:
+    if isHole(point): values[i] = NaN
+    elif point < xs[0]: values[i] = below
+    elif point > xs[^1]: values[i] = above
+    else:
+      # the last knot at or below `point`, so it equals `point` exactly when
+      # `point` is a knot and no slope is needed
+      let knot = insertionPoint(xs, point, Side.right) - 1
+      if point == xs[knot]: values[i] = fs[knot]
+      else:
+        let slope = (fs[knot + 1] - fs[knot]) / (xs[knot + 1] - xs[knot])
+        values[i] = fs[knot] + slope * (point - xs[knot])
+        if isHole(values[i]):
+          # an infinite `fp[knot]` makes the line from the left end
+          # `Inf - Inf`; the one from the right end may still have an answer
+          values[i] = fs[knot + 1] + slope * (point - xs[knot + 1])
+    inc i
+  initNDArray[float](x.shape, values)
+
 proc median*[T](a: NDArray[T]): float =
   ## The middle value, averaging the two middles for an even count.
   ##
