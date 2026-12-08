@@ -238,10 +238,11 @@ proc inv*(a: NDArray[float]): NDArray[float] =
 # ------------------------------------------------- QR-based solvers --------
 
 type QR = object
-  ## The Householder factorisation `A = QR` of a tall `A`. `R` sits in the
-  ## upper triangle of `m`; below it are the reflector vectors, scaled so
-  ## their leading entry is an implicit 1, with their factors in `tau`.
-  ## `Q` is never formed — `lstsq` only ever needs to apply it.
+  ## The Householder factorisation `A = QR`. `R` sits in the upper triangle
+  ## of `m`; below it are the reflector vectors, scaled so their leading
+  ## entry is an implicit 1, with their factors in `tau` — one per reflector,
+  ## `min(rows, cols)` of them. `lstsq` only ever applies `Q`; `qr` is the
+  ## one place it is formed.
   ##
   ## `m` is a plain row-major `seq`, read through `M(i, j)`, for the same
   ## reason as `LU`'s.
@@ -253,18 +254,26 @@ proc qrDecompose(a: NDArray[float]): QR =
   ## Householder QR. Reflecting `A` onto the axes one column at a time is
   ## backward stable, where forming `AᵀA` squares the condition number and
   ## throws away half the available precision before the solve begins.
+  ##
+  ## A wide `A` stops after its last row: there is nothing below the
+  ## diagonal of the remaining columns to reflect away.
   let rows = a.shape[0]
   let cols = a.shape[1]
+  let reflectors = min(rows, cols)
   template M(i, j: int): untyped = result.m[i * cols + j]
   result.m = a.toSeq()
-  result.tau = newSeq[float](cols)
-  for k in 0 ..< cols:
+  result.tau = newSeq[float](reflectors)
+  for k in 0 ..< reflectors:
     # the reflector that maps column k, below the diagonal, onto e1
-    var nrm = 0.0
-    for i in k ..< rows: nrm += M(i, k) * M(i, k)
-    nrm = sqrt(nrm)
-    if nrm == 0.0: continue        # a zero column: the pivot scan below catches it
+    var below = 0.0
+    for i in k + 1 ..< rows: below += M(i, k) * M(i, k)
+    # nothing below the diagonal: the column is already reduced, so the
+    # reflector is the identity (tau = 0), as LAPACK's dlarfg has it. Flipping
+    # it anyway is also valid, but gave the last row of R the opposite sign
+    # to numpy's. A zero column lands here too; the pivot scan catches it.
+    if below == 0.0: continue
     let xk = M(k, k)
+    let nrm = sqrt(xk * xk + below)
     # the sign that moves xk away from zero: subtracting nearly equal
     # numbers here is the one cancellation this algorithm could suffer
     let beta = if xk >= 0.0: -nrm else: nrm
@@ -285,22 +294,27 @@ proc qrDecompose(a: NDArray[float]): QR =
   # LAPACK's rcond is. Dividing by the noise instead would return a huge
   # answer with no digits in it.
   var maxPivot = 0.0
-  for k in 0 ..< cols: maxPivot = max(maxPivot, abs(M(k, k)))
+  for k in 0 ..< reflectors: maxPivot = max(maxPivot, abs(M(k, k)))
   let tol = float(max(rows, cols)) * epsilon(float) * maxPivot
-  for k in 0 ..< cols:
+  for k in 0 ..< reflectors:
     if abs(M(k, k)) <= tol: result.rankDeficient = true
+
+proc applyReflector(qr: QR, rows, cols, k: int, y: var seq[float]) =
+  ## `y = H_k y`, with `H_k = I - tau_k v_k v_kᵀ`. Each reflector is its own
+  ## transpose, so `Qᵀy` and `Qy` are the same steps in opposite orders.
+  template M(i, j: int): untyped = qr.m[i * cols + j]
+  if qr.tau[k] == 0.0: return
+  var s = y[k]
+  for i in k + 1 ..< rows: s += M(i, k) * y[i]
+  s *= qr.tau[k]
+  y[k] = y[k] - s
+  for i in k + 1 ..< rows: y[i] = y[i] - s * M(i, k)
 
 proc qrSolveVec(qr: QR, rows, cols: int, b: seq[float]): seq[float] =
   ## `Qᵀb` by replaying the reflectors, then back-substitution through `R`.
   template M(i, j: int): untyped = qr.m[i * cols + j]
   var y = b
-  for k in 0 ..< cols:
-    if qr.tau[k] == 0.0: continue
-    var s = y[k]
-    for i in k + 1 ..< rows: s += M(i, k) * y[i]
-    s *= qr.tau[k]
-    y[k] = y[k] - s
-    for i in k + 1 ..< rows: y[i] = y[i] - s * M(i, k)
+  for k in 0 ..< qr.tau.len: applyReflector(qr, rows, cols, k, y)
   result = newSeq[float](cols)
   for i in countdown(cols - 1, 0):
     var s = y[i]
@@ -337,3 +351,40 @@ proc lstsq*(a, b: NDArray[float]): NDArray[float] =
   for j in 0 ..< k:
     let x = qrSolveVec(qr, rows, cols, b.select(All, j).toSeq())
     for i in 0 ..< cols: result.buf[i * k + j] = x[i]
+
+type QRMode* {.pure.} = enum
+  ## numpy's `mode` for `qr`. With `k = min(m, n)` for an m×n `A`:
+  ## `reduced` gives `Q` as m×k and `R` as k×n, `complete` gives `Q` as m×m
+  ## and `R` as m×n, its extra rows zero.
+  reduced
+  complete
+
+proc qr*(a: NDArray[float], mode = QRMode.reduced): tuple[q, r: NDArray[float]] =
+  ## The Householder QR factorisation `A = QR`, as numpy's `linalg.qr`: `Q`
+  ## has orthonormal columns and `R` is upper triangular. It is the same
+  ## factorisation `lstsq` solves with, and the signs follow LAPACK's, so a
+  ## diagonal entry of `R` may be negative, as in numpy.
+  ##
+  ## A rank-deficient `A` is not an error here — `R` simply has a (near)
+  ## zero on its diagonal — and any shape works, wide ones included.
+  if a.ndim != 2:
+    raise newException(ValueError, "qr: A must be 2-d, got " & $a.shape)
+  let rows = a.shape[0]
+  let cols = a.shape[1]
+  let fact = qrDecompose(a)
+  template M(i, j: int): untyped = fact.m[i * cols + j]
+  let qCols = if mode == QRMode.complete: rows else: min(rows, cols)
+  # Q's columns are Q applied to the unit vectors: the reflectors replayed
+  # last to first, the reverse of `qrSolveVec`'s Qᵀ
+  result.q = newNDArray[float](rows, qCols)
+  for j in 0 ..< qCols:
+    var column = newSeq[float](rows)
+    column[j] = 1.0
+    for k in countdown(fact.tau.len - 1, 0):
+      applyReflector(fact, rows, cols, k, column)
+    for i in 0 ..< rows: result.q.buf[i * qCols + j] = column[i]
+  # R is qCols×cols: the upper triangle, zero below — which is also where
+  # the reflector vectors are stored, so they must not be copied across
+  result.r = newNDArray[float](qCols, cols)
+  for i in 0 ..< qCols:
+    for j in i ..< cols: result.r.buf[i * cols + j] = M(i, j)

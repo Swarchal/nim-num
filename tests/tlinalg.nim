@@ -152,3 +152,94 @@ suite "solving":
     expect ValueError: discard lstsq(dup, toNDArray(@[1.0, 2.0, 3.0]))
     let design = ones[float](4, 2)
     expect ValueError: discard lstsq(design, toNDArray(@[1.0, 2.0]))
+
+suite "qr":
+  proc isUpperTriangular(r: NDArray[float]): bool =
+    for i in 0 ..< r.shape[0]:
+      for j in 0 ..< min(i, r.shape[1]):
+        if r[i, j] != 0.0: return false
+    true
+
+  proc hasOrthonormalColumns(q: NDArray[float]): bool =
+    allclose(matmul(q.t, q), eye[float](q.shape[1]), atol = 1e-12)
+
+  test "reduced qr of a tall matrix":
+    let a = toNDArray(@[@[1.0, 2.0], @[3.0, 4.0], @[5.0, 6.0]])
+    let (q, r) = qr(a)
+    check q.shape == @[3, 2]
+    check r.shape == @[2, 2]
+    check hasOrthonormalColumns(q)
+    check isUpperTriangular(r)
+    check allclose(matmul(q, r), a, atol = 1e-12)
+
+  test "matches numpy's signs":
+    # np.linalg.qr([[1, 2], [3, 4], [5, 6]]) — LAPACK's sign convention
+    let a = toNDArray(@[@[1.0, 2.0], @[3.0, 4.0], @[5.0, 6.0]])
+    let (q, r) = qr(a)
+    check allclose(r, toNDArray(@[@[-5.91607978, -7.43735744],
+                                  @[0.0, 0.82807867]]))
+    check allclose(q, toNDArray(@[@[-0.16903085, 0.89708523],
+                                  @[-0.50709255, 0.27602622],
+                                  @[-0.84515425, -0.34503278]]))
+    # a wide matrix's last column below the diagonal is empty, and LAPACK
+    # leaves it unreflected: R[1, 1] keeps its sign
+    let wide = qr(toNDArray(@[@[1.0, 2.0, 3.0], @[4.0, 5.0, 6.0]]))
+    check allclose(wide.r, toNDArray(@[@[-4.12310563, -5.33578375, -6.54846188],
+                                       @[0.0, -0.72760688, -1.45521375]]))
+    check allclose(wide.q, toNDArray(@[@[-0.24253563, -0.9701425],
+                                       @[-0.9701425, 0.24253563]]))
+
+  test "complete qr gives a square Q and a padded R":
+    let a = toNDArray(@[@[1.0, 2.0], @[3.0, 4.0], @[5.0, 6.0]])
+    let (q, r) = qr(a, QRMode.complete)
+    check q.shape == @[3, 3]
+    check r.shape == @[3, 2]
+    check hasOrthonormalColumns(q)
+    check allclose(matmul(q, q.t), eye[float](3), atol = 1e-12)
+    check r[2, All].toSeq() == @[0.0, 0.0]
+    check allclose(matmul(q, r), a, atol = 1e-12)
+    # the unqualified spelling, as numpy writes it
+    check qr(a, complete).q.shape == @[3, 3]
+
+  test "a wide matrix factorises too":
+    let a = toNDArray(@[@[1.0, 2.0, 3.0], @[4.0, 5.0, 6.0]])
+    for mode in [QRMode.reduced, QRMode.complete]:
+      let (q, r) = qr(a, mode)
+      check q.shape == @[2, 2]
+      check r.shape == @[2, 3]
+      check hasOrthonormalColumns(q)
+      check isUpperTriangular(r)
+      check allclose(matmul(q, r), a, atol = 1e-12)
+
+  test "a square matrix, read from a view":
+    let a = arange(9).reshape(3, 3).astype(float).t + eye[float](3)
+    let (q, r) = qr(a)
+    check q.shape == @[3, 3]
+    check allclose(matmul(q, r), a, atol = 1e-12)
+    # |det A| is the product of R's diagonal
+    check abs(abs(r[0, 0] * r[1, 1] * r[2, 2]) - abs(det(a))) < 1e-9
+
+  test "rank deficiency is not an error":
+    let dup = toNDArray(@[@[1.0, 1.0], @[2.0, 2.0], @[3.0, 3.0]])
+    let (q, r) = qr(dup)
+    check abs(r[1, 1]) < 1e-12
+    check allclose(matmul(q, r), dup, atol = 1e-12)
+
+  test "R gives the coefficient covariance without forming XᵀX":
+    # (XᵀX)⁻¹ = R⁻¹R⁻ᵀ, the reason the factorisation is public
+    let x = toNDArray(@[0.0, 1.0, 2.0, 3.0, 5.0])
+    let design = hstack(@[x.reshape(5, 1), ones[float](5, 1)])
+    let rInv = inv(qr(design).r)
+    check allclose(matmul(rInv, rInv.t), inv(matmul(design.t, design)))
+
+  test "empty matrices":
+    let tallEmpty = zeros[float](3, 0)
+    check qr(tallEmpty).q.shape == @[3, 0]
+    check qr(tallEmpty).r.shape == @[0, 0]
+    check qr(tallEmpty, complete).q == eye[float](3)
+    check qr(tallEmpty, complete).r.shape == @[3, 0]
+    check qr(zeros[float](0, 2)).r.shape == @[0, 2]
+
+  test "qr rejects what is not a matrix":
+    expect ValueError: discard qr(toNDArray(@[1.0, 2.0]))
+    expect ValueError: discard qr(scalarArray(1.0))

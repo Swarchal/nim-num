@@ -749,6 +749,29 @@ echo lstsq(design, y)                      # slope, intercept
 # array([2.0, 1.0])
 ```
 
+`qr` exposes the Householder factorisation `lstsq` is built on, as numpy's
+`linalg.qr` — `reduced` by default, `complete` for a square `Q`:
+
+```nim
+let a = arr(@[@[1.0, 2.0], @[3.0, 4.0], @[5.0, 6.0]])
+let (q, r) = qr(a)
+
+echo q
+# array([[-0.169031,  0.897085],
+#        [-0.507093,  0.276026],
+#        [-0.845154, -0.345033]])
+
+echo r
+# array([[-5.91608, -7.43736],
+#        [     0.0, 0.828079]])
+
+echo allclose(matmul(q, r), a)
+# true
+
+echo qr(a, complete).q.shape
+# @[3, 3]
+```
+
 ## Statistics
 
 ```nim
@@ -1105,7 +1128,7 @@ echo a.neq(2)
 | **index** | `a[i, j]`, `a[1, All]`, `a[Rest, 0]`, `a[0..2, 1..^1]`, `span(0, 8, 2)`, `a[mask]`, `take`, `nonZero`, `row`, `col`, and the assigning form of each |
 | **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
-| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq` |
+| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `cov`, `corr`, `normalize`, `zscore` |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
 | **inspect** | `shape`, `strides`, `ndim`, `size`, `len`, `isContiguous`, `dtype`, `describe`, `$`, `toSeq`, `item` |
