@@ -5,7 +5,7 @@
 ## `float` arrays; integer matrices go through `astype(float)` first, which
 ## is also where an ill-conditioned solve would want to be anyway.
 
-import std/[math, fenv]
+import std/[algorithm, math, fenv]
 import ./core
 import ./shape
 import ./creation
@@ -465,3 +465,127 @@ proc qr*(a: NDArray[float], mode = QRMode.reduced): tuple[q, r: NDArray[float]] 
   result.r = newNDArray[float](qCols, cols)
   for i in 0 ..< qCols:
     for j in i ..< cols: result.r.buf[i * cols + j] = M(i, j)
+
+# ------------------------------------------------- symmetric eigen ---------
+
+const maxJacobiSweeps = 100
+
+proc jacobiEigen(a: NDArray[float], who: string,
+                 wantVectors: bool): tuple[values, vectors: NDArray[float]] =
+  ## Cyclic Jacobi: rotate away each off-diagonal pair in turn, sweep after
+  ## sweep, until none is left. Slower than tridiagonalising first, but
+  ## short, and accurate to the last digits even for tiny eigenvalues.
+  ## `eigh` and `eigvalsh` are both this; the second skips accumulating `V`.
+  if a.ndim != 2 or a.shape[0] != a.shape[1]:
+    raise newException(ValueError,
+      who & ": expected a square matrix, got " & $a.shape)
+  let n = a.shape[0]
+  # only the lower triangle is read, as numpy's default `UPLO='L'`
+  let source = a.toSeq()
+  var work = newSeq[float](n * n)
+  for i in 0 ..< n:
+    for j in 0 .. i:
+      work[i * n + j] = source[i * n + j]
+      work[j * n + i] = source[i * n + j]
+  template A(i, j: int): untyped = work[i * n + j]
+  var vecs = newSeq[float](if wantVectors: n * n else: 0)
+  template V(i, j: int): untyped = vecs[i * n + j]
+  if wantVectors:
+    for i in 0 ..< n: V(i, i) = 1.0
+
+  # A hole or an infinity makes every answer meaningless, and a NaN would
+  # stall the convergence test, which compares false. numpy answers NaN
+  # throughout, so this does too.
+  var finite = true
+  for x in work:
+    if isHole(x) or abs(x) == Inf: finite = false
+  if not finite:
+    result.values = full[float]([n], NaN)
+    if wantVectors: result.vectors = full[float]([n, n], NaN)
+    return
+
+  var converged = false
+  for sweep in 0 ..< maxJacobiSweeps:
+    var off = 0.0
+    for p in 0 ..< n:
+      for q in p + 1 ..< n: off += abs(A(p, q))
+    if off == 0.0:
+      converged = true
+      break
+    for p in 0 ..< n:
+      for q in p + 1 ..< n:
+        let apq = A(p, q)
+        if apq == 0.0: continue
+        # after a few sweeps, an entry too small to change either diagonal
+        # it meets is set to zero outright: rotating it would only shuffle
+        # rounding noise, and this is what lets `off` reach exactly zero
+        let g = 100.0 * abs(apq)
+        if sweep > 3 and abs(A(p, p)) + g == abs(A(p, p)) and
+            abs(A(q, q)) + g == abs(A(q, q)):
+          A(p, q) = 0.0
+          A(q, p) = 0.0
+          continue
+        # the rotation angle that zeroes A(p, q): t = tan(angle) is the
+        # smaller root of t² + 2θt - 1 = 0, which keeps the rotation under
+        # 45° and so the convergence quadratic. `hypot` cannot overflow
+        # where θ² would.
+        let theta = (A(q, q) - A(p, p)) / (2.0 * apq)
+        var t = 1.0 / (abs(theta) + hypot(theta, 1.0))
+        if theta < 0.0: t = -t
+        let c = 1.0 / sqrt(t * t + 1.0)
+        let s = t * c
+        # A ← Jᵀ A J. Away from the 2×2 block at p, q this mixes the two
+        # columns, mirrored into the rows to keep A symmetric. The block's
+        # diagonal is updated as `app - t apq` / `aqq + t apq`, which the
+        # choice of t makes equal to the full rotation but with less
+        # rounding: [[2, 1], [1, 2]] then gives exactly 1 and 3.
+        for k in 0 ..< n:
+          if k == p or k == q: continue
+          let akp = A(k, p)
+          let akq = A(k, q)
+          A(k, p) = c * akp - s * akq
+          A(p, k) = A(k, p)
+          A(k, q) = s * akp + c * akq
+          A(q, k) = A(k, q)
+        A(p, p) = A(p, p) - t * apq
+        A(q, q) = A(q, q) + t * apq
+        A(p, q) = 0.0
+        A(q, p) = 0.0
+        if wantVectors:
+          for k in 0 ..< n:
+            let vkp = V(k, p)
+            let vkq = V(k, q)
+            V(k, p) = c * vkp - s * vkq
+            V(k, q) = s * vkp + c * vkq
+  if not converged:
+    raise newException(ValueError, who & ": Jacobi iteration did not converge")
+
+  # ascending, numpy's order. The values are finite here, so the default
+  # comparison is a valid one; pairing each with its column keeps the
+  # vectors in step, and the index breaks ties so the order is stable.
+  var ordered = newSeq[(float, int)](n)
+  for i in 0 ..< n: ordered[i] = (A(i, i), i)
+  ordered.sort()
+  result.values = newNDArray[float](n)
+  for i in 0 ..< n: result.values.buf[i] = ordered[i][0]
+  if wantVectors:
+    result.vectors = newNDArray[float](n, n)
+    for j in 0 ..< n:
+      let column = ordered[j][1]
+      for i in 0 ..< n: result.vectors.buf[i * n + j] = V(i, column)
+
+proc eigh*(a: NDArray[float]): tuple[values, vectors: NDArray[float]] =
+  ## Eigenvalues and eigenvectors of a symmetric matrix, as numpy's
+  ## `linalg.eigh`: the values ascending, the vectors as the columns of
+  ## `vectors`, orthonormal, so `A = V diag(w) Vᵀ`. Only `A`'s lower
+  ## triangle is read; the upper is assumed to mirror it, and is not checked.
+  ##
+  ## An eigenvector's sign is arbitrary — `-v` is the same answer — and need
+  ## not agree with numpy's. A matrix holding a NaN or an infinity gives NaN
+  ## throughout, as numpy does.
+  jacobiEigen(a, "eigh", wantVectors = true)
+
+proc eigvalsh*(a: NDArray[float]): NDArray[float] =
+  ## The eigenvalues alone of a symmetric matrix, ascending, as numpy's
+  ## `linalg.eigvalsh`. Cheaper than `eigh`: the vectors are never built.
+  jacobiEigen(a, "eigvalsh", wantVectors = false).values

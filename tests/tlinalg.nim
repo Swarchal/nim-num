@@ -309,3 +309,79 @@ suite "cholesky":
     expect ValueError: discard choSolve(l, zeros[float](2, 2))
     expect ValueError: discard choSolve(zeros[float](2, 3), toNDArray(@[1.0, 2.0]))
     expect ValueError: discard choSolve(zeros[float](2, 2), toNDArray(@[1.0, 2.0]))
+
+suite "symmetric eigen":
+  let sym = toNDArray(@[@[4.0, 1.0, 2.0],
+                        @[1.0, 3.0, 0.0],
+                        @[2.0, 0.0, 5.0]])
+
+  proc sameUpToSign(a, b: NDArray[float]): bool =
+    ## eigenvectors are only defined up to sign, column by column
+    for j in 0 ..< a.shape[1]:
+      let x = a[All, j]
+      let y = b[All, j]
+      if not (allclose(x, y) or allclose(x, y * -1.0)): return false
+    true
+
+  test "eigh matches numpy":
+    let (values, vectors) = eigh(sym)
+    check allclose(values, toNDArray(@[1.8548973088, 3.4760236029, 6.6690790883]))
+    check sameUpToSign(vectors, toNDArray(@[
+      @[-0.679313062, -0.3743619548, -0.6311789688],
+      @[0.5932333119, -0.7864356988, -0.1720265368],
+      @[0.4319814828, 0.4912962635, -0.7563200249]]))
+
+  test "the decomposition reconstructs A, with orthonormal vectors":
+    let (values, vectors) = eigh(sym)
+    check allclose(matmul(vectors.t, vectors), eye[float](3), atol = 1e-12)
+    check allclose(matmul(matmul(vectors, diag(values)), vectors.t), sym)
+    for j in 0 ..< 3:
+      check allclose(matmul(sym, vectors[All, j]), vectors[All, j] * values[j])
+
+  test "values come out ascending":
+    let a = toNDArray(@[@[9.0, 0.0, 0.0], @[0.0, -2.0, 0.0], @[0.0, 0.0, 5.0]])
+    let (values, vectors) = eigh(a)
+    check values.toSeq() == @[-2.0, 5.0, 9.0]
+    check vectors == toNDArray(@[@[0.0, 0.0, 1.0],
+                                 @[1.0, 0.0, 0.0],
+                                 @[0.0, 1.0, 0.0]])
+
+  test "eigvalsh is eigh's values":
+    check eigvalsh(toNDArray(@[@[2.0, 1.0], @[1.0, 2.0]])).toSeq() == @[1.0, 3.0]
+    check allclose(eigvalsh(sym), eigh(sym).values)
+
+  test "only the lower triangle is read":
+    var lowerOnly = sym.copy()
+    lowerOnly[0, 2] = 999.0
+    check allclose(eigvalsh(lowerOnly), eigvalsh(sym))
+
+  test "a repeated eigenvalue and a singular matrix":
+    check allclose(eigvalsh(eye[float](4) * 3.0), full[float]([4], 3.0))
+    let (values, vectors) = eigh(ones[float](3, 3))   # rank one
+    check allclose(values, toNDArray(@[0.0, 0.0, 3.0]), atol = 1e-12)
+    check allclose(matmul(vectors.t, vectors), eye[float](3), atol = 1e-12)
+
+  test "a larger matrix: a covariance, positive semi-definite":
+    let x = arange(40).reshape(8, 5).astype(float)
+    let noisy = sin(x * 1.7) + x * 0.01
+    let centred = noisy - mean(noisy, 0).reshape(1, 5)
+    let gram = matmul(centred.t, centred)
+    let (values, vectors) = eigh(gram)
+    check allclose(matmul(matmul(vectors, diag(values)), vectors.t), gram, atol = 1e-10)
+    check min(values) > -1e-10
+    check abs(sum(values) - trace(gram)) < 1e-9
+
+  test "a NaN or an infinity gives NaN throughout, as numpy":
+    for bad in [NaN, Inf]:
+      let (values, vectors) = eigh(toNDArray(@[@[1.0, bad], @[bad, 1.0]]))
+      check isNaN(values[0]) and isNaN(values[1])
+      check vectors.shape == @[2, 2]
+      check isNaN(vectors[1, 1])
+    check isNaN(eigvalsh(toNDArray(@[@[NaN]]))[0])
+
+  test "empty and malformed input":
+    check eigh(zeros[float](0, 0)).values.shape == @[0]
+    check eigh(zeros[float](0, 0)).vectors.shape == @[0, 0]
+    for bad in [scalarArray(2.0), toNDArray(@[1.0, 2.0]), zeros[float](2, 3)]:
+      expect ValueError: discard eigh(bad)
+      expect ValueError: discard eigvalsh(bad)

@@ -792,6 +792,26 @@ echo 2.0 * sum(ln(diag(l)))                # log det(a)
 # 3.58351893845611
 ```
 
+`eigh` is the eigendecomposition of a symmetric matrix — what PCA wants of a
+covariance — with the eigenvalues ascending and the eigenvectors as columns,
+as numpy gives them. An eigenvector's sign is arbitrary and need not match
+numpy's. `eigvalsh` skips the vectors:
+
+```nim
+let cov = arr(@[@[2.0, 1.0], @[1.0, 2.0]])
+let (values, vectors) = eigh(cov)
+
+echo values                                # ascending
+# array([1.0, 3.0])
+
+echo vectors                               # one eigenvector per column
+# array([[ 0.707107,  0.707107],
+#        [-0.707107,  0.707107]])
+
+echo eigvalsh(cov)
+# array([1.0, 3.0])
+```
+
 ## Statistics
 
 ```nim
@@ -1148,7 +1168,7 @@ echo a.neq(2)
 | **index** | `a[i, j]`, `a[1, All]`, `a[Rest, 0]`, `a[0..2, 1..^1]`, `span(0, 8, 2)`, `a[mask]`, `take`, `nonZero`, `row`, `col`, and the assigning form of each |
 | **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
-| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve` |
+| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `cov`, `corr`, `normalize`, `zscore` |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
 | **inspect** | `shape`, `strides`, `ndim`, `size`, `len`, `isContiguous`, `dtype`, `describe`, `$`, `toSeq`, `item` |
