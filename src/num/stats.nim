@@ -148,20 +148,33 @@ proc nanQuantile*[T: SomeFloat](a: NDArray[T], q: float): float =
   xs.sort(nanLast[T])
   interpolate(xs, q)
 
+proc uniqueCounts*[T](a: NDArray[T]):
+    tuple[values: NDArray[T], counts: NDArray[int]] =
+  ## `unique` together with how often each value occurs, as numpy's
+  ## `unique(a, return_counts = True)`; the counts sum to `a.size`. All NaNs
+  ## are one value here, as in `unique`, so the last count is how many holes
+  ## there were. This is the one statement of what makes two elements the
+  ## same value; `unique` is its first half.
+  let xs = sortedArray(a).toSeq()
+  var values: seq[T]
+  var counts: seq[int]
+  for i, x in xs:
+    let sameAsPrevious =
+      i > 0 and (if isHole(x): isHole(xs[i - 1]) else: x == xs[i - 1])
+    if sameAsPrevious:
+      counts[^1] += 1
+    else:
+      values.add(x)
+      counts.add(1)
+  (initNDArray[T](@[values.len], values), initNDArray[int](@[counts.len], counts))
+
 proc unique*[T](a: NDArray[T]): NDArray[T] =
   ## The distinct values, in sorted order. Distinctness is `==` on the
   ## element type, with one exception: NaN is not equal to itself, so it is
   ## collapsed by hand and appears at most once, at the end. numpy settled on
   ## the same answer — the alternative is a result whose length depends on
   ## how many holes the input happened to have.
-  let xs = sortedArray(a).toSeq()
-  var out0: seq[T]
-  for i, x in xs:
-    if isHole(x):
-      if i == 0 or not isHole(xs[i - 1]): out0.add(x)   # the first NaN only
-      continue
-    if i == 0 or x != xs[i - 1]: out0.add(x)
-  initNDArray[T](@[out0.len], out0)
+  uniqueCounts(a).values
 
 proc bincount*(a: NDArray[int], minLength = 0): NDArray[int] =
   ## Count occurrences of each non-negative integer, position = value.

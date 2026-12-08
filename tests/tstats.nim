@@ -93,6 +93,20 @@ suite "order statistics with NaN in them":
     check nanQuantile(clean, 0.25) == quantile(clean, 0.25)
     check median(toNDArray(@[3, 1, 2])) == 2.0     # ints never see the branch
 
+  test "uniqueCounts pairs each distinct value with its count":
+    let (values, counts) = uniqueCounts(toNDArray(@[3, 1, 3, 1, 2, 3]))
+    check values.toSeq() == @[1, 2, 3]
+    check counts.toSeq() == @[2, 1, 3]
+    let empty = uniqueCounts(newNDArray[int](0))
+    check empty.values.size == 0 and empty.counts.size == 0
+    let m = toNDArray(@[@[2, 1], @[2, 2]])    # flattened, as unique is
+    check uniqueCounts(m).counts.toSeq() == @[1, 3]
+
+  test "uniqueCounts counts every NaN into the one entry":
+    let (values, counts) = uniqueCounts(toNDArray(@[3.0, NaN, 1.0, NaN, 3.0]))
+    check values.size == 3 and values.toSeq()[2].isNaN
+    check counts.toSeq() == @[1, 2, 2]
+
   test "unique keeps one NaN, at the end":
     let u = unique(toNDArray(@[3.0, NaN, 1.0, NaN, 3.0]))
     check u.size == 3
