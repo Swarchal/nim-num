@@ -88,9 +88,10 @@ proc `/`*[T: SomeFloat](a, b: NDArray[T]): NDArray[T] = zipIt(a, b, x / y)
 proc `/`*[T: SomeFloat](a: NDArray[T], s: T): NDArray[T] = a / scalarArray(s)
 proc `/`*[T: SomeFloat](s: T, a: NDArray[T]): NDArray[T] = scalarArray(s) / a
 
-proc `/`*(a, b: NDArray[int]): NDArray[float] = zipIt(a, b, x.float / y.float)
-proc `/`*(a: NDArray[int], s: int): NDArray[float] = a / scalarArray(s)
-proc `/`*(s: int, a: NDArray[int]): NDArray[float] = scalarArray(s) / a
+proc `/`*[T: SomeInteger](a, b: NDArray[T]): NDArray[float] =
+  zipIt(a, b, float(x) / float(y))
+proc `/`*[T: SomeInteger](a: NDArray[T], s: T): NDArray[float] = a / scalarArray(s)
+proc `/`*[T: SomeInteger](s: T, a: NDArray[T]): NDArray[float] = scalarArray(s) / a
   ## Integer division gives floats, as numpy's `/` does; `div` is the
   ## truncating one. This is the same rule racoon's `/` follows.
 
@@ -155,8 +156,16 @@ proc `not`*(a: NDArray[bool]): NDArray[bool] = mapIt(a, not it)
 
 # --------------------------------------------------------------- math -----
 
+## Each float-only operation here has an integer form returning
+## `NDArray[float]`, as numpy's ufuncs do, so code generic over the element
+## type needs no `astype(float)` — which would copy the array — before
+## calling one. A float array keeps its own precision (`float32` stays
+## `float32`); an integer one has none to keep, so it becomes `float`.
+
 template mathFn(name: untyped) =
   proc name*[T: SomeFloat](a: NDArray[T]): NDArray[T] = mapIt(a, math.name(it))
+  proc name*[T: SomeInteger](a: NDArray[T]): NDArray[float] =
+    mapIt(a, math.name(float(it)))
 
 mathFn(sqrt)
 mathFn(exp)
@@ -182,10 +191,21 @@ mathFn(radToDeg)
 proc abs*[T](a: NDArray[T]): NDArray[T] = mapIt(a, abs(it))
 proc square*[T](a: NDArray[T]): NDArray[T] = mapIt(a, it * it)
 proc reciprocal*[T: SomeFloat](a: NDArray[T]): NDArray[T] = mapIt(a, T(1) / it)
+proc reciprocal*[T: SomeInteger](a: NDArray[T]): NDArray[float] =
+  ## numpy's integer `reciprocal` truncates, so `1 / 2` is 0; this one is
+  ## the real reciprocal, as `/` on integers is real division.
+  mapIt(a, 1.0 / float(it))
 
 proc pow*[T: SomeFloat](a: NDArray[T], p: T): NDArray[T] = mapIt(a, math.pow(it, p))
 proc pow*[T: SomeFloat](a, b: NDArray[T]): NDArray[T] = zipIt(a, b, math.pow(x, y))
 proc `^`*[T: SomeFloat](a: NDArray[T], p: T): NDArray[T] = pow(a, p)
+proc pow*[T: SomeInteger](a: NDArray[T], p: float): NDArray[float] =
+  ## Always `float`, even for an integer power: `math.pow` is a float
+  ## function, and a negative or fractional `p` has no integer answer.
+  mapIt(a, math.pow(float(it), p))
+proc pow*[T: SomeInteger](a, b: NDArray[T]): NDArray[float] =
+  zipIt(a, b, math.pow(float(x), float(y)))
+proc `^`*[T: SomeInteger](a: NDArray[T], p: float): NDArray[float] = pow(a, p)
 
 func isHole*[T](x: T): bool {.inline.} =
   ## True only for NaN — **the single elementwise statement of what a hole

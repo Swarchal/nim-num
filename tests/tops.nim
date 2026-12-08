@@ -107,6 +107,26 @@ suite "math":
     check s[1] == -1.0
     check allclose(pow(toNDArray(@[2.0, 3.0]), 2.0), toNDArray(@[4.0, 9.0]))
 
+  test "the float-only ufuncs take integers and give floats":
+    let ints = toNDArray(@[1, 2, 4])
+    let floats = toNDArray(@[1.0, 2.0, 4.0])
+    check reciprocal(ints) == toNDArray(@[1.0, 0.5, 0.25])
+    check sqrt(ints) == sqrt(floats)
+    check ln(ints) == ln(floats)
+    check floor(ints) == floats
+    check pow(ints, 2) == toNDArray(@[1.0, 4.0, 16.0])
+    check (ints ^ 0.5) == (floats ^ 0.5)
+    check pow(ints, ints) == pow(floats, floats)
+    check typeof(sqrt(ints)) is NDArray[float]
+    # any integer width, not only `int`
+    let small = toNDArray(@[1'i32, 2, 4])
+    check sqrt(small) == sqrt(floats)
+    check small / 2'i32 == toNDArray(@[0.5, 1.0, 2.0])
+    check 4'i32 / small == toNDArray(@[4.0, 2.0, 1.0])
+    check small / small == ones[float](3)
+    # a float32 array keeps its precision
+    check typeof(sqrt(toNDArray(@[4.0'f32]))) is NDArray[float32]
+
   test "maximum is elementwise, max is the fold":
     let a = toNDArray(@[1, 5, 3])
     let b = toNDArray(@[4, 2, 3])

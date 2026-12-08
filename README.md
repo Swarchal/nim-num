@@ -443,6 +443,12 @@ echo sqrt(toNDArray(@[1.0, 4.0, 9.0]))
 echo exp(toNDArray(@[0.0, 1.0]))
 # array([    1.0, 2.71828])
 
+echo sqrt(arange(1, 5))    # integers in, floats out, as numpy's ufuncs
+# array([    1.0, 1.41421, 1.73205,     2.0])
+
+echo reciprocal(toNDArray(@[1, 2, 4]))
+# array([ 1.0,  0.5, 0.25])
+
 echo abs(toNDArray(@[-1, 2, -3]))
 # array([1, 2, 3])
 
