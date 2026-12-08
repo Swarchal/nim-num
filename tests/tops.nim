@@ -127,6 +127,42 @@ suite "math":
     # a float32 array keeps its precision
     check typeof(sqrt(toNDArray(@[4.0'f32]))) is NDArray[float32]
 
+  test "log1p and expm1 keep a small x that ln(1 + x) loses":
+    # true values: x - x^2/2 and x + x^2/2, to well past double precision
+    check abs(log1p(1e-10) - 9.9999999995e-11) <= 1e-25 # an ulp is 1.3e-26
+    check abs(expm1(1e-10) - 1.00000000005e-10) <= 1e-25
+    check abs(ln(1.0 + 1e-10) - 9.9999999995e-11) > 1e-18 # what is lost
+    check log1p(0.0) == 0.0 and expm1(0.0) == 0.0
+    check log1p(-1.0) == NegInf and log1p(Inf) == Inf
+    check expm1(NegInf) == -1.0 and expm1(Inf) == Inf
+    check log1p(NaN).isNaN and expm1(NaN).isNaN and log1p(-2.0).isNaN
+
+  test "log1p and expm1 agree with C's to a few ulp":
+    proc cLog1p(x: float): float {.importc: "log1p", header: "<math.h>".}
+    proc cExpm1(x: float): float {.importc: "expm1", header: "<math.h>".}
+    const tolerance = 4.0 * 2.220446049250313e-16
+    for p in -3000 .. 300:
+      let magnitude = pow(10.0, float(p) / 100.0) # 1e-30 .. 1e3
+      for x in [magnitude, -magnitude]:
+        if x > -1.0:
+          check abs(log1p(x) - cLog1p(x)) <= tolerance * abs(cLog1p(x))
+        if x < 700.0:
+          check abs(expm1(x) - cExpm1(x)) <= tolerance * abs(cExpm1(x))
+
+  test "array forms of log1p, expm1 and the special functions":
+    let a = toNDArray(@[1e-10, 0.5, 2.0])
+    check log1p(a).toSeq() == @[log1p(1e-10), log1p(0.5), log1p(2.0)]
+    check expm1(a).toSeq() == @[expm1(1e-10), expm1(0.5), expm1(2.0)]
+    # allclose, not ==: a scalar call on a literal may be folded at compile
+    # time by Nim's VM, whose erf is not libm's and differs in the last bit
+    check allclose(erf(a), toNDArray(@[1.1283791670955126e-10, 0.5204998778130465,
+                                       0.9953222650189527]), rtol = 1e-15)
+    check allclose(erfc(a), toNDArray(@[0.9999999998871621, 0.4795001221869535,
+                                        0.004677734981047266]), rtol = 1e-15)
+    check gamma(toNDArray(@[1, 2, 5])) == toNDArray(@[1.0, 1.0, 24.0])
+    check allclose(lgamma(toNDArray(@[1, 2, 5])), toNDArray(@[0.0, 0.0, ln(24.0)]))
+    check typeof(erf(toNDArray(@[0.5'f32]))) is NDArray[float32]
+
   test "maximum is elementwise, max is the fold":
     let a = toNDArray(@[1, 5, 3])
     let b = toNDArray(@[4, 2, 3])

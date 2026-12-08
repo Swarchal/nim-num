@@ -162,14 +162,39 @@ proc `not`*(a: NDArray[bool]): NDArray[bool] = mapIt(a, not it)
 ## calling one. A float array keeps its own precision (`float32` stays
 ## `float32`); an integer one has none to keep, so it becomes `float`.
 
+func log1p*[T: SomeFloat](x: T): T =
+  ## `ln(1 + x)`, accurate when `x` is small. Written as `ln(1 + x)` it is
+  ## not: `1 + 1e-10` has already rounded away most of `x` before `ln` sees
+  ## it. Goldberg's trick divides that rounding back out — `u - 1` is
+  ## exactly the part of `x` that survived the sum, so `x / (u - 1)`
+  ## corrects for the rest. `std/math` has no `log1p`.
+  let u = T(1) + x
+  if u == T(1): x
+  elif u == Inf: u # the general form would be Inf / Inf
+  else: ln(u) * x / (u - T(1))
+
+func expm1*[T: SomeFloat](x: T): T =
+  ## `exp(x) - 1`, accurate when `x` is small, by Kahan's trick — the same
+  ## correction as `log1p`'s, run the other way.
+  let u = exp(x)
+  if u == T(1): x
+  elif u - T(1) == T(-1): T(-1)
+  elif u == Inf: u
+  else: (u - T(1)) * x / ln(u)
+
 template mathFn(name: untyped) =
-  proc name*[T: SomeFloat](a: NDArray[T]): NDArray[T] = mapIt(a, math.name(it))
+  # `name` is unqualified, not `math.name`, so that `log1p` and `expm1`
+  # above are reachable too. The array overloads cannot capture the call:
+  # `it` is a scalar.
+  proc name*[T: SomeFloat](a: NDArray[T]): NDArray[T] = mapIt(a, name(it))
   proc name*[T: SomeInteger](a: NDArray[T]): NDArray[float] =
-    mapIt(a, math.name(float(it)))
+    mapIt(a, name(float(it)))
 
 mathFn(sqrt)
 mathFn(exp)
 mathFn(ln)
+mathFn(log1p)
+mathFn(expm1)
 mathFn(log10)
 mathFn(log2)
 mathFn(sin)
@@ -187,6 +212,10 @@ mathFn(round)
 mathFn(trunc)
 mathFn(degToRad)
 mathFn(radToDeg)
+mathFn(erf)
+mathFn(erfc)
+mathFn(gamma)
+mathFn(lgamma)
 
 proc abs*[T](a: NDArray[T]): NDArray[T] = mapIt(a, abs(it))
 proc square*[T](a: NDArray[T]): NDArray[T] = mapIt(a, it * it)
