@@ -574,8 +574,8 @@ echo a.astype(float) - mean(a, axis = 1, keepDims = true)
 #        [-1.5, -0.5,  0.5,  1.5]])
 ```
 
-`std` and `variance` have both a whole-array and an axis form, so their
-second argument must be **named**:
+`std` and `variance` have both a whole-array and an axis form. As in numpy,
+a bare second argument is the axis, so `ddof` has to be named:
 
 ```nim
 let a = arange(12).reshape(3, 4)
@@ -657,8 +657,7 @@ echo nanMean(h, axis = 0)
 
 Nim reads `nansum` and `nanSum` as the same identifier, so numpy's spelling
 works unchanged. `nanVariance` is spelled out, following `variance`, and it
-takes the same care: write `nanStd(a, axis = 0)` or `nanStd(a, ddof = 1)`,
-never a bare second argument.
+follows the same rule: `nanStd(a, 0)` is along axis 0, and `ddof` is named.
 
 ## Linear algebra
 

@@ -23,6 +23,19 @@ suite "whole-array folds":
     check variance(toNDArray(@[1.0, 2.0, 3.0]), ddof = 1) == 1.0
     check abs(std(toNDArray(@[1.0, 2.0, 3.0]), ddof = 1) - 1.0) < 1e-12
 
+  test "a bare second argument to std/variance is the axis, as in numpy":
+    let m = arange(12).reshape(3, 4)
+    check variance(m, 1) == variance(m, axis = 1)
+    check std(m, 0) == std(m, axis = 0)
+    check std(m, -1) == std(m, axis = -1)
+    check variance(m, 0, 1) == variance(m, axis = 0, ddof = 1)
+    let lane = 1
+    check variance(m, lane) == variance(m, axis = 1)
+    let h = toNDArray(@[@[1.0, NaN], @[3.0, 4.0]])
+    check nanVariance(h, 0) == nanVariance(h, axis = 0)
+    check nanStd(h, 1) == nanStd(h, axis = 1)
+    check nanStd(h, ddof = 1) == sqrt(nanVariance(h, ddof = 1))
+
   test "empty folds raise rather than invent an identity":
     expect ValueError: discard max(zeros[int](0))
     expect ValueError: discard mean(zeros[int](0))

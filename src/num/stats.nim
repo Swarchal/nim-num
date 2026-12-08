@@ -295,8 +295,8 @@ proc normalize*[T: SomeFloat](a: NDArray[T]): NDArray[T] =
 
 proc zscore*[T](a: NDArray[T], ddof = 0): NDArray[float] =
   ## Centred on the mean and scaled by the standard deviation.
-  ## Note that `std`/`variance` have both a whole-array and an axis form, so
-  ## their second argument must be **named**: `std(a, ddof = 1)`.
+  ## `ddof` here is passed straight to `std`, so it is named there: a bare
+  ## second argument to `std` is an axis.
   let m = mean(a)
   let s = std(a, ddof = ddof)
   if s == 0.0:

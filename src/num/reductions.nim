@@ -214,10 +214,16 @@ proc mean*[T](a: NDArray[T], axis: int, keepDims = false): NDArray[float] =
   for i in 0 ..< totals.buf[].len: totals.buf[i] = totals.buf[i] / n
   totals
 
-proc variance*[T](a: NDArray[T], ddof = 0): float =
+proc variance*[T](a: NDArray[T], ddof: Natural = 0): float =
   ## Population variance by default; `ddof = 1` for the sample one. Two
   ## passes rather than the sum-of-squares shortcut, which loses most of its
   ## precision when the mean is large relative to the spread.
+  ##
+  ## `ddof` is a `Natural`, not an `int`, and that is what makes a bare
+  ## second argument an axis, as in numpy: `variance(a, 1)` matches the axis
+  ## form's `int` exactly and this one only through a subrange conversion,
+  ## so Nim picks the axis form instead of calling the pair ambiguous. The
+  ## same holds for `std`, `nanVariance` and `nanStd`.
   if a.size <= ddof:
     raise newException(ValueError, "variance needs more than " & $ddof & " elements")
   let m = mean(a)
@@ -227,7 +233,8 @@ proc variance*[T](a: NDArray[T], ddof = 0): float =
     s += d * d
   s / float(a.size - ddof)
 
-proc std*[T](a: NDArray[T], ddof = 0): float = sqrt(variance(a, ddof = ddof))
+proc std*[T](a: NDArray[T], ddof: Natural = 0): float =
+  sqrt(variance(a, ddof = ddof))
 
 proc variance*[T](a: NDArray[T], axis: int, ddof = 0, keepDims = false): NDArray[float] =
   let n = a.shape[normAxis(axis, a.ndim)]
@@ -340,7 +347,7 @@ proc nanMean*[T: SomeFloat](a: NDArray[T], axis: int, keepDims = false): NDArray
     result.buf[i] =
       if counts.buf[i] == 0: NaN else: result.buf[i] / float(counts.buf[i])
 
-proc nanVariance*[T: SomeFloat](a: NDArray[T], ddof = 0): float =
+proc nanVariance*[T: SomeFloat](a: NDArray[T], ddof: Natural = 0): float =
   ## Two passes over the non-NaN elements, as `variance` is over all of them.
   let n = a.nanCount
   if n <= ddof:
@@ -354,7 +361,7 @@ proc nanVariance*[T: SomeFloat](a: NDArray[T], ddof = 0): float =
       s += d * d
   s / float(n - ddof)
 
-proc nanStd*[T: SomeFloat](a: NDArray[T], ddof = 0): float =
+proc nanStd*[T: SomeFloat](a: NDArray[T], ddof: Natural = 0): float =
   sqrt(nanVariance(a, ddof = ddof))
 
 proc nanVariance*[T: SomeFloat](a: NDArray[T], axis: int, ddof = 0,
@@ -377,8 +384,7 @@ proc nanVariance*[T: SomeFloat](a: NDArray[T], axis: int, ddof = 0,
 
 proc nanStd*[T: SomeFloat](a: NDArray[T], axis: int, ddof = 0,
                            keepDims = false): NDArray[float] =
-  ## Like `std`, the whole-array and axis forms both take an `int` second
-  ## argument, so name it: `nanStd(a, axis = 0)` or `nanStd(a, ddof = 1)`.
+  ## A bare second argument is the axis, as for `std`; `ddof` must be named.
   result = nanVariance(a, axis, ddof, keepDims)
   for i in 0 ..< result.buf[].len: result.buf[i] = sqrt(result.buf[i])
 
