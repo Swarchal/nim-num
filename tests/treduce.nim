@@ -161,6 +161,30 @@ suite "NaN-aware folds":
     check nanMin(clean, axis = 1).toSeq() == min(clean, axis = 1).toSeq()
     check nanVariance(clean, axis = 0).toSeq() == variance(clean, axis = 0).toSeq()
 
+  test "nanArgmin and nanArgmax skip the holes, as numpy's do":
+    let holed = arr(@[@[NaN, 3.0, 1.0], @[2.0, NaN, 5.0], @[4.0, 4.0, NaN]])
+    check nanArgmin(holed) == 2
+    check nanArgmax(holed) == 5
+    check nanArgmin(holed, axis = 0).toSeq() == @[1, 0, 0]
+    check nanArgmax(holed, axis = 0).toSeq() == @[2, 2, 1]
+    check nanArgmin(holed, axis = 1).toSeq() == @[2, 0, 0]
+    check nanArgmax(holed, axis = -1).toSeq() == @[1, 2, 0]
+    check nanArgmax(holed, axis = 1, keepDims = true).shape == @[3, 1]
+    check nanArgmax(toNDArray(@[NaN, 1.0, 1.0])) == 1   # ties go to the first
+
+  test "nanArgmin and nanArgmax answer the same wherever the hole sits":
+    check nanArgmax(toNDArray(@[NaN, 1.0, 3.0])) == 2
+    check nanArgmax(toNDArray(@[1.0, NaN, 3.0])) == 2
+    check nanArgmax(toNDArray(@[1.0, 3.0, NaN])) == 1
+
+  test "nanArgmin and nanArgmax raise on an all-NaN array or slice":
+    expect ValueError: discard nanArgmin(full(@[3], NaN))
+    expect ValueError: discard nanArgmax(zeros[float](0))
+    # unlike nanMin, an all-NaN slice cannot be given NaN: the answer is an int
+    expect ValueError: discard nanArgmin(a, axis = 0)
+    check nanArgmin(a, axis = 1).toSeq() == @[0, 2]
+    check nanArgmin(zeros[float](0, 3), axis = 1).shape == @[0]
+
   test "Inf is a value, not a hole":
     let withInf = toNDArray(@[1.0, Inf, NaN])
     check nanMax(withInf) == Inf

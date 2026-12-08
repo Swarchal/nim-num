@@ -156,11 +156,15 @@ proc argmax*[T](a: NDArray[T]): int =
     i.inc
 
 proc argExtreme[T](a: NDArray[T], axis: int, keepDims: bool,
-                   wantMax: bool): NDArray[int] =
+                   wantMax: bool, skipHoles = false): NDArray[int] =
   ## `argmin`/`argmax` along an axis. Not an `axisFold`: the accumulator is a
   ## pair (best value, its position) and only the position is returned.
   ## `holed` carries the third thing the accumulator needs — whether this
   ## lane has already met a NaN, which nothing later may displace.
+  ##
+  ## With `skipHoles` NaN is passed over instead, for `nanArgmin`/
+  ## `nanArgmax`, and a lane that never saw a value raises: the answer is an
+  ## index, so there is no NaN to give it the way `nanMin` does.
   checkNonEmptyAxis(a, axis, "arg reduction")
   let ax = normAxis(axis, a.ndim)
   var redShape = a.shape
@@ -176,6 +180,7 @@ proc argExtreme[T](a: NDArray[T], axis: int, keepDims: bool,
       if k < ax: o += idx[k] * rstr[k]
       elif k > ax: o += idx[k] * rstr[k - 1]
     if holed[o]: continue
+    if skipHoles and isHole(elem): continue
     if isHole(elem):
       holed[o] = true
       result.buf[o] = idx[ax]
@@ -183,6 +188,12 @@ proc argExtreme[T](a: NDArray[T], axis: int, keepDims: bool,
       seen[o] = true
       best[o] = elem
       result.buf[o] = idx[ax]
+  if skipHoles:
+    for lane in 0 ..< seen.len:
+      if not seen[lane]:
+        raise newException(ValueError,
+          "nan arg reduction along axis " & $axis &
+          " meets a slice with no non-NaN values")
   if keepDims:
     var keepShape = a.shape
     keepShape[ax] = 1
@@ -329,6 +340,40 @@ proc nanMin*[T: SomeFloat](a: NDArray[T], axis: int, keepDims = false): NDArray[
 
 proc nanMax*[T: SomeFloat](a: NDArray[T], axis: int, keepDims = false): NDArray[T] =
   nanExtreme(a, axis, keepDims, true)
+
+proc nanArgExtreme[T: SomeFloat](a: NDArray[T], wantMax: bool,
+                                 op: string): int =
+  ## Flat index of the smallest or largest non-NaN element, ties going to
+  ## the first.
+  checkAnyValid(a.nanCount, op)
+  var best: T
+  var first = true
+  var i = 0
+  for x in a:
+    if not isHole(x) and
+        (first or (if wantMax: x > best else: x < best)):
+      best = x
+      result = i
+      first = false
+    i.inc
+
+proc nanArgmin*[T: SomeFloat](a: NDArray[T]): int =
+  ## `argmin` with NaN skipped. Raises when every element is NaN.
+  nanArgExtreme(a, false, "nanArgmin")
+
+proc nanArgmax*[T: SomeFloat](a: NDArray[T]): int =
+  ## `argmax` with NaN skipped. Raises when every element is NaN.
+  nanArgExtreme(a, true, "nanArgmax")
+
+proc nanArgmin*[T: SomeFloat](a: NDArray[T], axis: int,
+                              keepDims = false): NDArray[int] =
+  ## Along an axis this raises when any slice is all NaN, as numpy does,
+  ## unlike `nanMin`, which gives that slice NaN: an index has no NaN.
+  argExtreme(a, axis, keepDims, false, skipHoles = true)
+
+proc nanArgmax*[T: SomeFloat](a: NDArray[T], axis: int,
+                              keepDims = false): NDArray[int] =
+  argExtreme(a, axis, keepDims, true, skipHoles = true)
 
 proc nanMean*[T: SomeFloat](a: NDArray[T]): float =
   let n = a.nanCount

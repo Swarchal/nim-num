@@ -673,6 +673,21 @@ echo nanMean(h, axis = 0)
 # array([1.0, nan, 4.5])
 ```
 
+`nanArgmin`/`nanArgmax` are the exception. Their answer is a position, and a
+position cannot be NaN, so an all-NaN slice raises along an axis too, as in
+numpy. The plain forms point at the first NaN:
+
+```nim
+echo argmax(h)
+# 1
+
+echo nanArgmax(h)
+# 5
+
+echo nanArgmin(h, axis = 1)
+# array([0, 2])
+```
+
 Nim reads `nansum` and `nanSum` as the same identifier, so numpy's spelling
 works unchanged. `nanVariance` is spelled out, following `variance`, and it
 follows the same rule: `nanStd(a, 0)` is along axis 0, and `ddof` is named.
@@ -1247,7 +1262,7 @@ echo a.neq(2)
 | **shape** | `reshape`, `ravel`, `flatten`, `transpose`/`t`, `swapAxes`, `moveAxis`, `expandDims`, `squeeze`, `flip`, `broadcastTo`, `broadcastShapes`, `concat`, `stack`, `vstack`, `hstack`, `astype` |
 | **index** | `a[i, j]`, `a[1, All]`, `a[Rest, 0]`, `a[0..2, 1..^1]`, `span(0, 8, 2)`, `a[mask]`, `take`, `nonZero`, `row`, `col`, and the assigning form of each |
 | **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
-| **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
+| **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanArgmin`, `nanArgmax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
 | **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve`, `eigh`, `eigvalsh`, `svd`, `pinv`, `matrixRank`, `cond`, `convolve`, `correlate` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `searchsorted`, `interp`, `cov`, `corr`, `normalize`, `zscore` |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
