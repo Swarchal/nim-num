@@ -772,6 +772,26 @@ echo qr(a, complete).q.shape
 # @[3, 3]
 ```
 
+`cholesky` factors a symmetric positive-definite matrix as `L Lᵀ` in about
+half the work of LU, raising if it is not positive-definite; `choSolve`
+solves against the factor, and the log-determinant falls out of its diagonal:
+
+```nim
+let a = arr(@[@[4.0, 12.0, -16.0], @[12.0, 37.0, -43.0], @[-16.0, -43.0, 98.0]])
+let l = cholesky(a)
+
+echo l
+# array([[ 2.0,  0.0,  0.0],
+#        [ 6.0,  1.0,  0.0],
+#        [-8.0,  5.0,  3.0]])
+
+echo choSolve(l, toNDArray(@[-20.0, -43.0, 192.0]))
+# array([1.0, 2.0, 3.0])
+
+echo 2.0 * sum(ln(diag(l)))                # log det(a)
+# 3.58351893845611
+```
+
 ## Statistics
 
 ```nim
@@ -1128,7 +1148,7 @@ echo a.neq(2)
 | **index** | `a[i, j]`, `a[1, All]`, `a[Rest, 0]`, `a[0..2, 1..^1]`, `span(0, 8, 2)`, `a[mask]`, `take`, `nonZero`, `row`, `col`, and the assigning form of each |
 | **ops** | `+ - * /`, `div`, `mod`, `+=`/`-=`/`*=`/`/=`, comparisons → `NDArray[bool]`, `eq`/`neq`, `and`/`or`/`xor`/`not`, `sqrt`/`exp`/`ln`/`log1p`/`expm1`/trig/`floor`/`erf`/`gamma`…, `abs`, `sign`, `pow`, `clip`, `maximum`/`minimum`, `where`, `allclose`, `mapIt`/`zipIt`/`applyIt`, `map` |
 | **reduce** | `sum`, `prod`, `min`, `max`, `ptp`, `argmin`, `argmax`, `mean`, `variance`, `std`, `all`, `any`, `countNonZero`, `cumsum`, `cumprod`, `diff` — each whole-array or along an axis; `nanSum`, `nanMean`, `nanMin`, `nanMax`, `nanVariance`, `nanStd`, `nanCount` for data with holes in it |
-| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr` |
+| **linalg** | `dot`, `matmul`, `outer`, `trace`, `diag`, `norm`, `solve`, `inv`, `det`, `lstsq`, `qr`, `cholesky`, `choSolve` |
 | **stats** | `sortedArray`, `argsort`, `median`, `quantile`, `quantiles`, `percentile`, `iqr`, `unique`, `uniqueCounts`, `nanMedian`, `nanQuantile`, `bincount`, `histogram`, `cov`, `corr`, `normalize`, `zscore` |
 | **random** | `seed`, `randomSeed`, `randArray`, `uniform`, `randn`, `normal`, `randint`, `choice`, `shuffled`, `permutation` |
 | **inspect** | `shape`, `strides`, `ndim`, `size`, `len`, `isContiguous`, `dtype`, `describe`, `$`, `toSeq`, `item` |

@@ -243,3 +243,69 @@ suite "qr":
   test "qr rejects what is not a matrix":
     expect ValueError: discard qr(toNDArray(@[1.0, 2.0]))
     expect ValueError: discard qr(scalarArray(1.0))
+
+suite "cholesky":
+  let spd = toNDArray(@[@[4.0, 12.0, -16.0],
+                        @[12.0, 37.0, -43.0],
+                        @[-16.0, -43.0, 98.0]])
+
+  test "cholesky matches numpy and reconstructs A":
+    let l = cholesky(spd)
+    check l == toNDArray(@[@[2.0, 0.0, 0.0],
+                           @[6.0, 1.0, 0.0],
+                           @[-8.0, 5.0, 3.0]])
+    check allclose(matmul(l, l.t), spd)
+
+  test "only the lower triangle is read":
+    var lowerOnly = spd.copy()
+    lowerOnly[0, 1] = 999.0
+    lowerOnly[1, 2] = -999.0
+    check cholesky(lowerOnly) == cholesky(spd)
+
+  test "log-det is twice the sum of the log diagonal":
+    let l = cholesky(spd)
+    check abs(2.0 * sum(ln(diag(l))) - ln(det(spd))) < 1e-12
+
+  test "cholesky works on a view":
+    let a = arange(6).reshape(2, 3).astype(float)
+    let gram = matmul(a, a.t) + eye[float](2)
+    let l = cholesky(gram.t)                 # transposed: strides reversed
+    check allclose(matmul(l, l.t), gram)
+
+  test "an empty matrix factorises to an empty one":
+    check cholesky(zeros[float](0, 0)).shape == @[0, 0]
+
+  test "cholesky rejects a non-square or non-positive-definite matrix":
+    expect ValueError: discard cholesky(toNDArray(@[@[1.0, 2.0], @[2.0, 1.0]]))
+    expect ValueError: discard cholesky(zeros[float](2, 2))
+    expect ValueError: discard cholesky(toNDArray(@[@[-1.0]]))
+    for bad in [scalarArray(2.0), toNDArray(@[1.0, 2.0]), zeros[float](2, 3)]:
+      expect ValueError: discard cholesky(bad)
+
+  test "a NaN propagates rather than reading as not positive-definite":
+    let l = cholesky(toNDArray(@[@[1.0, NaN], @[NaN, 1.0]]))
+    check l[0, 0] == 1.0
+    check l[1, 0].isNaN and l[1, 1].isNaN
+
+  test "choSolve agrees with solve":
+    let l = cholesky(spd)
+    let b = toNDArray(@[1.0, 2.0, 3.0])
+    let x = choSolve(l, b)
+    check x.shape == @[3]
+    check allclose(x, toNDArray(@[28.58333333, -7.66666667, 1.33333333]))
+    check allclose(x, solve(spd, b))
+
+  test "choSolve takes several right-hand sides at once":
+    let l = cholesky(spd)
+    let bs = toNDArray(@[@[1.0, 0.0], @[2.0, 1.0], @[3.0, 0.0]])
+    let xs = choSolve(l, bs)
+    check xs.shape == @[3, 2]
+    check allclose(matmul(spd, xs), bs)
+    check allclose(choSolve(l, eye[float](3)), inv(spd))
+
+  test "choSolve rejects mismatched shapes and a singular factor":
+    let l = cholesky(spd)
+    expect ValueError: discard choSolve(l, toNDArray(@[1.0, 2.0]))
+    expect ValueError: discard choSolve(l, zeros[float](2, 2))
+    expect ValueError: discard choSolve(zeros[float](2, 3), toNDArray(@[1.0, 2.0]))
+    expect ValueError: discard choSolve(zeros[float](2, 2), toNDArray(@[1.0, 2.0]))

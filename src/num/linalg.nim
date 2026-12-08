@@ -235,6 +235,83 @@ proc inv*(a: NDArray[float]): NDArray[float] =
   let lu = luNonSingular(a, "inv")
   luSolve(lu, eye[float](lu.perm.len), "inv")
 
+# ------------------------------------------------- Cholesky ----------------
+
+proc cholesky*(a: NDArray[float]): NDArray[float] =
+  ## The lower-triangular `L` with `A = L Lᵀ`, for a symmetric positive-
+  ## definite `A`, as numpy's `linalg.cholesky`. Only `A`'s lower triangle is
+  ## read — the upper is assumed to mirror it, and is not checked, as numpy
+  ## does not. About half the work of `luDecompose`, and the factorisation
+  ## failing is itself the test for positive-definiteness, which raises.
+  ##
+  ## A NaN is not a failed test: `d <= 0` is false for it, so it passes
+  ## through to `L` as it does in numpy, instead of being reported as a
+  ## matrix that is not positive-definite.
+  if a.ndim != 2 or a.shape[0] != a.shape[1]:
+    raise newException(ValueError,
+      "cholesky: expected a square matrix, got " & $a.shape)
+  let n = a.shape[0]
+  let source = a.toSeq()
+  var lower = newSeq[float](n * n)
+  template A(i, j: int): untyped = source[i * n + j]
+  template L(i, j: int): untyped = lower[i * n + j]
+  for j in 0 ..< n:
+    var d = A(j, j)
+    for k in 0 ..< j: d -= L(j, k) * L(j, k)
+    if d <= 0.0:
+      raise newException(ValueError,
+        "cholesky: matrix is not positive-definite")
+    let pivot = sqrt(d)
+    L(j, j) = pivot
+    for i in j + 1 ..< n:
+      var s = A(i, j)
+      for k in 0 ..< j: s -= L(i, k) * L(j, k)
+      L(i, j) = s / pivot
+  initNDArray[float](@[n, n], lower)
+
+proc choSolveVec(lower: seq[float], n: int, b: seq[float]): seq[float] =
+  ## `L y = b` forwards, then `Lᵀ x = y` backwards — `Lᵀ` read from `L`
+  ## with its indices swapped, never formed.
+  template L(i, j: int): untyped = lower[i * n + j]
+  var y = newSeq[float](n)
+  for i in 0 ..< n:
+    var s = b[i]
+    for j in 0 ..< i: s -= L(i, j) * y[j]
+    y[i] = s / L(i, i)
+  result = newSeq[float](n)
+  for i in countdown(n - 1, 0):
+    var s = y[i]
+    for j in i + 1 ..< n: s -= L(j, i) * result[j]
+    result[i] = s / L(i, i)
+
+proc choSolve*(l: NDArray[float], b: NDArray[float]): NDArray[float] =
+  ## Solve `A x = b` given `l = cholesky(A)`, as scipy's `cho_solve`, so one
+  ## factorisation serves many right-hand sides. `b` may be a vector or a
+  ## matrix of several; the result has `b`'s shape. Only `l`'s lower
+  ## triangle is read.
+  if l.ndim != 2 or l.shape[0] != l.shape[1]:
+    raise newException(ValueError,
+      "choSolve: expected a square factor, got " & $l.shape)
+  let n = l.shape[0]
+  let lower = l.toSeq()
+  for i in 0 ..< n:
+    if lower[i * n + i] == 0.0:
+      raise newException(ValueError,
+        "choSolve: the factor has a zero on its diagonal")
+  if b.ndim == 1:
+    if b.size != n:
+      raise newException(ValueError,
+        "choSolve: L is " & $l.shape & " but b has length " & $b.size)
+    return initNDArray[float](@[n], choSolveVec(lower, n, b.toSeq()))
+  if b.ndim != 2 or b.shape[0] != n:
+    raise newException(ValueError,
+      "choSolve: L is " & $l.shape & " but B is " & $b.shape)
+  let m = b.shape[1]
+  result = newNDArray[float](n, m)
+  for j in 0 ..< m:
+    let x = choSolveVec(lower, n, b.select(All, j).toSeq())
+    for i in 0 ..< n: result.buf[i * m + j] = x[i]
+
 # ------------------------------------------------- QR-based solvers --------
 
 type QR = object
